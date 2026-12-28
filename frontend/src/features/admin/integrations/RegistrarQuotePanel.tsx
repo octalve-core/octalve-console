@@ -15,7 +15,7 @@ type Quote={
 };
 
 export function RegistrarQuotePanel({connectionId,publication}:{connectionId:string;publication?:{
- tld:string;revision:number;published:boolean;prices?:{registration:string;renewal:string;transfer:string};fx?:string;onChanged:()=>void;
+ tld:string;revision:number;published:boolean;prices?:{registration:string;renewal:string;transfer:string};fx?:string;fxCurrency?:string;onChanged:()=>void;
 }}){
  const [working,setWorking]=useState(false);
  const [result,setResult]=useState<Quote|null>(null);
@@ -56,7 +56,7 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
     const domain=pending.domain;
     const response=await api.post<Quote>("/providers/connections/"+encodeURIComponent(connectionId)+"/registrar-quote/",{domain,...auth});
     if(response.verified!==true||(publication?!response.domain.endsWith(publication.tld):response.domain!==domain)||response.checkout_enabled!==false||response.registration_enabled!==false||response.execution_enabled!==false||response.quote_is_retail_offer!==false||response.supplier_price_only!==true||response.availability?.name!==response.domain||typeof response.availability.registrable!=="boolean")throw Error("Unexpected registrar response");
-    setResult(response);setValues(publication?.prices??{registration:"",renewal:"",transfer:""});setFx(publication?.fx??"");
+    setResult(response);setValues(publication?.prices??{registration:"",renewal:"",transfer:""});setFx(response.availability.currency===publication?.fxCurrency?publication?.fx??"":"");
    }else if(publication){
     const pricing=pending.action==="publish"?{supplier_quote:result?.supplier_quote,pricing_mode:pricingMode,registration:values.registration,renewal:values.renewal,...(result?.availability.transfer_cost?{transfer:values.transfer}:{}),ngn_per_supplier_unit:fx}:{};
     await api.post("/domains/admin/tld-price-cards/publication/",{action:pending.action,tld:publication.tld,expected_revision:publication.revision,...auth,...pricing});
