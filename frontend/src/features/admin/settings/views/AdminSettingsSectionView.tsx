@@ -10,7 +10,6 @@ import {AccountEmailVerificationPanel} from "../components/AccountEmailVerificat
 import {ProviderVaultEnrollment} from "../../integrations/ProviderVaultEnrollment";
 import {ConsoleTaxEditor} from "../components/ConsoleTaxEditor";
 import {DomainRateCardSettings} from "../components/DomainRateCardSettings";
-import {DomainSandboxPurchase} from "@/features/client/components/DomainSandboxPurchase";
 import {HostingRenewalPolicy} from "../components/HostingRenewalPolicy";
 import {OperationalSettingsStatus} from "../components/OperationalSettingsStatus";
 import {getAdminSettingsItem,type AdminSettingsKey} from "../data/admin-settings-config";
@@ -32,7 +31,6 @@ export function AdminSettingsSectionView({section}:{section:AdminSettingsKey}){
     {(section==="mail"||section==="security")?<AccountEmailVerificationPanel/>:null}
     {section==="security"?<PrivilegedPasskeyPanel/>:null}
     {section==="security"?<ProviderVaultEnrollment/>:null}
-    {section==="domain-pricing"?<DomainSandboxPurchase admin/>:null}
    </div>
   </DashboardPage>
  </DashboardShell>;

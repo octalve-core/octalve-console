@@ -6,7 +6,7 @@ import {Globe2,Server} from "lucide-react";
 import {ServiceUsageRing} from "./ServiceUsageRing";
 import {serviceDate} from "../utils/service-contract";
 import {CloudRecordDirectory,type CloudRecord} from "@/components/data/CloudRecordDirectory";
-import type {ClientRecord} from "../data/client-demo-data";
+import type {ClientRecord} from "../data/client-record-types";
 
 export type ClientEssentialResource="services"|"domains";
 

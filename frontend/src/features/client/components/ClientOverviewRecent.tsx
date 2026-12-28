@@ -7,7 +7,7 @@ import {essentialRecords} from "./ClientEssentialRecords";
 import {ArrowRight} from "lucide-react";
 import {Panel} from "@/components/design-system/Panel";
 import {SectionHeading} from "@/components/design-system/SectionHeading";
-import type {ClientRecord} from "../data/client-demo-data";
+import type {ClientRecord} from "../data/client-record-types";
 import {useLocale} from "@/lib/i18n/LocaleProvider";
 import {messages} from "@/lib/i18n/dictionary";
 export type RecentState="loading"|"ready"|"unavailable";

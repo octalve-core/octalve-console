@@ -123,9 +123,11 @@ class PublicDomainLookup(APIView):
             "unavailable": "This name cannot be registered through the selected registrar.",
             "unverified": "A registrar availability check is required before you can register this domain.",
         }[availability]
+        from domains.live_registration import published_checkout_ready
         return Response({
             "domain": domain, "availability": availability,
-            "registrar_connected": availability != "unverified", "checkout_enabled": False,
+            "registrar_connected": availability != "unverified",
+            "checkout_enabled": availability == "available" and published_checkout_ready(domain, price),
             "test_checkout_enabled": (availability == "available" and domain.endswith(".com")
                                       and (settings.CLOUD_SELECTED_DOMAIN_TEST_CHECKOUT_ENABLED or settings.CLOUD_PUBLIC_DOMAIN_PAYMENT_TEST_ENABLED)),
             "tld": price.tld if price else None,

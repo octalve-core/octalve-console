@@ -156,6 +156,9 @@ def verify_connection(request,connection_id):
             proof = {"lookup_api": "reachable"}
         elif row.adapter_key=="resellerclub":
             proof=(verify_credentials if row.environment=="live" else verify_sandbox)(row.public_settings["reseller_id"],secrets["api_key"],row.environment)
+        elif row.adapter_key in ("namecheap", "opensrs"):
+            from .extra_registrar_readback import verify_registrar_access
+            proof = verify_registrar_access(row.adapter_key, row.public_settings, secrets["api_key"], row.environment)
         elif row.adapter_key=="brevo":
             proof=brevo_readback(secrets["api_key"])
         elif row.adapter_key=="resend":

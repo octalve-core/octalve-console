@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { clientApi } from "@/lib/api/endpoints";
 import { normalizeClientRecord, unwrapClientList } from "../utils/client-record-normalizer";
-import type { ClientRecord } from "../data/client-demo-data";
+import type { ClientRecord } from "../data/client-record-types";
 
 type State = "loading" | "ready" | "partial";
 export type ClientSummary = {

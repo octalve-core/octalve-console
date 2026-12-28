@@ -9,7 +9,7 @@ import {StatusBadge} from "@/components/design-system/StatusBadge";
 import {GooglePayReviewButton} from "../components/commerce/GooglePayReviewButton";
 import {clientApi,type CheckoutOptions} from "@/lib/api/endpoints";
 import {CombinedCartCheckout} from "../checkout/CombinedCartCheckout";
-import {DomainCheckout} from "../checkout/DomainCheckout";
+import {DomainSandboxPurchase} from "../components/DomainSandboxPurchase";
 import type {CartLine,CartView,GatewayCode} from "@/components/shared-commerce/types";
 import {invoiceDownloadHref,invoiceHref} from "../components/commerce/invoice-links";
 
@@ -93,8 +93,8 @@ export function ClientProcessingView(){
 
   // Resolve the controller only from the authenticated invoice response.
   if(invoiceId&&invoice?.checkout_context?.kind==="combined_domain")return <CombinedCartCheckout invoice={invoice.id}/>;
-  if(invoiceId&&invoice?.checkout_context?.kind==="domain"&&typeof invoice.checkout_context.domain==="string")return <DomainCheckout domain={invoice.checkout_context.domain} invoiceId={invoice.id}/>;
-  if(invoiceId&&invoice?.checkout_context?.kind==="legacy_domain")return <DomainCheckout invoiceId={invoice.id}/>;
+  if(invoiceId&&invoice?.checkout_context?.kind==="domain"&&typeof invoice.checkout_context.domain==="string")return <DashboardShell role="client" title="Invoice" description="Historical order"><DomainSandboxPurchase domain={invoice.checkout_context.domain} invoiceId={invoice.id} checkoutPage/></DashboardShell>;
+  if(invoiceId&&invoice?.checkout_context?.kind==="legacy_domain")return <DashboardShell role="client" title="Invoice" description="Historical order"><DomainSandboxPurchase invoiceId={invoice.id} checkoutPage/></DashboardShell>;
   const paid=invoice?.status==="paid";
   const offered=!!(options?.enabled&&invoice?.currency===options.currency&&invoice?.status==="unpaid"&&invoice.payment_action_allowed);
   const reconciliation=invoice?.payment_attempt?.state==="reconciliation_required";

@@ -34,11 +34,3 @@ export type ClientRecord = {
   dueDate?: string;
   paidDate?: string;
 };
-
-export const clientDemo: Record<ClientResourceKey, ClientRecord[]> = {
-  services: [],
-  domains: [],
-  invoices: [],
-  orders: [],
-  support: [],
-};

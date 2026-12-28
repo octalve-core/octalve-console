@@ -21,7 +21,7 @@ export default async function ClientCheckoutPage({searchParams}: {
   if (view === "cart") return <CartView/>;
   if (view === "service-review") return <ServiceCartCheckout/>;
   if (product === "domain") {
-    if (existing === "1" && domain === undefined) return <DomainCheckout/>;
+    if (existing === "1" && domain === undefined) redirect("/client/invoices");
     if (typeof domain !== "string" || !/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain)) {
       redirect("/client/domains/register");
     }

@@ -109,16 +109,16 @@ export function SecureConnectionSetup({item,onSaved}:{item:Integration;onSaved:(
    </div>
    {Object.entries(schema.fields).map(([key,kind])=><label key={key} className="block text-xs">{labelFor(key)}
      <input name={"pub_"+key} type={kind==="url"?"url":"text"} required maxLength={220}
-      placeholder={kind==="url"?"https://panel.example.com":kind==="public_ip"?"Public IPv4 or IPv6 address":undefined} spellCheck={false}
+      placeholder={kind==="url"?"https://panel.example.com":kind==="public_ip"?(key==="client_ip"?"Whitelisted outbound IPv4":"Public IPv4 or IPv6 address"):undefined} spellCheck={false}
       autoCapitalize="off" autoComplete="off" className={fieldStyle}/>
-       {kind==="public_ip"?<span className="mt-1 block text-xs text-console-muted">Use the fixed public IP assigned to this panel. Octalve connects directly to it and validates the panel hostname’s TLS certificate; private or internal addresses are rejected.</span>:null}
+       {kind==="public_ip"?<span className="mt-1 block text-xs text-console-muted">{key==="client_ip"?"Enter the fixed public IPv4 address of the worker making Namecheap requests. Allowlist it in Namecheap first.":"Use the fixed public IP assigned to this panel. Octalve validates the panel hostname’s TLS certificate."}</span>:null}
        {item.slug==="cloudflare-dns"&&cloudflareHelp[key]?<span className="mt-1 block text-xs leading-5 text-console-muted">{cloudflareHelp[key]}</span>:null}
     </label>)}
    {schema.secret_fields.map(key=><label key={key} className="block text-xs"><KeyRound className="mr-1 inline h-3.5 w-3.5" aria-hidden="true"/>{labelFor(key)}
      <input name={"sec_"+key} type="password" required minLength={key==="client_secret"?32:12}
       maxLength={4096} autoComplete="off" spellCheck={false} className={fieldStyle}/>
      {item.slug==="paystack"&&key==="secret_key"?<span className="mt-1 block text-xs text-console-muted">
-      Use a Paystack Test Mode secret for the sandbox purchase.
+      Enter the secret key for the account type selected above.
      </span>:null}
      {item.slug==="cloudflare-dns"&&cloudflareHelp[key]?<span className="mt-1 block text-xs leading-5 text-console-muted">{cloudflareHelp[key]}</span>:null}
     </label>)}

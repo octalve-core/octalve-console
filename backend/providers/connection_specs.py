@@ -104,7 +104,7 @@ SCHEMAS = {
 for key, name, fields, secrets, ports, guide in (
     ("resellerclub", "ResellerClub", {"reseller_id": "name"}, ("api_key",), (),
      "https://manage.resellerclub.com/kb/answer/753"),
-    ("namecheap", "Namecheap", {"api_username": "name"}, ("api_key",), (),
+    ("namecheap", "Namecheap", {"api_username": "name", "client_ip": "public_ip"}, ("api_key",), (),
      "https://www.namecheap.com/support/api/intro/"),
     ("opensrs", "OpenSRS", {"reseller_username": "name"}, ("api_key",), (),
      "https://opensrs.com/integrations/"),
@@ -128,7 +128,7 @@ for key, name, fields, secrets, ports, guide in (
 ):
     SCHEMAS[key] = {"name": name, "fields": fields, "secrets": secrets, "ports": ports, "guide": guide}
 
-READBACK_ADAPTERS = frozenset({"digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "google-web-risk", "google-gemini", "google-pagespeed"})
+READBACK_ADAPTERS = frozenset({"namecheap", "opensrs", "digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "google-web-risk", "google-gemini", "google-pagespeed"})
 
 
 def public_catalog():
@@ -180,6 +180,8 @@ def validate_public_settings(adapter, data):
             from .pinned_egress import public_ip
             try:
                 v=public_ip(v)
+                if adapter == "namecheap" and ipaddress.ip_address(v).version != 4:
+                    raise ValueError()
             except ValueError:
                 raise ValidationError({"public_settings":"Enter the server’s fixed, globally routable IP address."}) from None
         elif kind=="domain":
