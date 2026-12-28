@@ -96,10 +96,10 @@ def admin_tld_price_cards(request):
     """No secrets, no automatic checkout: the merchant's controlled rate drafts."""
     assert_admin(request.user)
     if request.method == "GET":
-        rows = list(TLDPricing.objects.order_by("sort_order", "tld")[:301])
+        rows = list(TLDPricing.objects.order_by("sort_order", "tld")[:1001])
         return Response(
-            {"results": [rate_card_draft(row) for row in rows[:300]],
-             "truncated": len(rows) > 300, "currency": "NGN",
+            {"results": [rate_card_draft(row) for row in rows[:1000]],
+             "truncated": len(rows) > 1000, "currency": "NGN",
              "checkout_enabled": False},
             headers={"Cache-Control": "private, no-store"},
         )
@@ -182,7 +182,7 @@ def publish_tld_price_card(request):
     assert_admin(request.user)
     payload = request.data
     required = {"tld", "expected_revision", "confirm_password", "totp_code", "action"}
-    optional = {"supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal", "transfer"}
+    optional = {"supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal", "transfer", "draft_prices"}
     if not isinstance(payload, dict) or not required <= payload.keys() or payload.keys() - (required | optional):
         raise ValidationError("Supply the publication fields.")
     action = payload["action"]
@@ -191,6 +191,24 @@ def publish_tld_price_card(request):
     if not isinstance(payload["tld"], str) or len(payload["tld"]) > 50 or not TLD_RE.fullmatch(payload["tld"]):
         raise ValidationError("Enter a valid lowercase extension.")
     quote = None
+    changes = None
+    if "draft_prices" in payload:
+        values = payload["draft_prices"]
+        if action != "publish" or payload.get("pricing_mode") != "fixed" or not isinstance(values, dict) or set(values) != {"registration", "renewal", "transfer_price", "description", "markup_rule"}:
+            raise ValidationError("Supply the fixed price draft for publication.")
+        registration, renewal = _matrix(values["registration"]), _matrix(values["renewal"])
+        transfer = Decimal("0.00") if values["transfer_price"] is None else _money(values["transfer_price"])
+        description = values["description"]
+        if not isinstance(description, str) or len(description) > 500:
+            raise ValidationError("Invalid description.")
+        markup = values["markup_rule"]
+        if markup is not None:
+            if not isinstance(markup, dict) or set(markup) != {"mode", "amount"} or markup["mode"] not in ("percent", "fixed"):
+                raise ValidationError("Invalid markup rule.")
+            markup = {"mode": markup["mode"], "amount": str(_publication_number(markup["amount"], "markup", allow_zero=True))}
+        changes = {"registration": {k:str(v) if v is not None else None for k,v in registration.items()},
+            "renewal": {k:str(v) if v is not None else None for k,v in renewal.items()},
+            "transfer_price": str(transfer), "description": description, "markup_rule": markup, "currency": "NGN"}
     if action == "publish":
         token = payload.get("supplier_quote")
         if not isinstance(token, str) or len(token) > 2048:
@@ -205,14 +223,15 @@ def publish_tld_price_card(request):
               else _publication_number(payload.get("ngn_per_supplier_unit"), "exchange rate"))
         retail = {}
         operations = ["registration", "renewal"]
-        if "transfer" in payload:
+        if "transfer" in payload or (changes is not None and "transfer_cost" in quote):
             if "transfer_cost" not in quote:
                 raise ValidationError("The supplier did not quote a transfer cost.")
             operations.append("transfer")
         for operation in operations:
             cost = Decimal(quote[f"{operation}_cost"]) * fx
             if payload.get("pricing_mode") == "fixed":
-                retail[operation] = _publication_number(payload.get(operation), f"{operation} price").quantize(Decimal(".01"))
+                raw = (changes["transfer_price"] if operation == "transfer" else changes[operation]["1"]) if changes is not None else payload.get(operation)
+                retail[operation] = _publication_number(raw, f"{operation} price").quantize(Decimal(".01"))
             elif payload.get("pricing_mode") == "markup":
                 markup = _publication_number(payload.get(operation), f"{operation} markup", allow_zero=True)
                 retail[operation] = _money(str((cost * (1 + markup / 100)).quantize(Decimal(".01"), rounding=ROUND_UP)))
@@ -238,7 +257,14 @@ def publish_tld_price_card(request):
             credential_versions__version=quote["credential_version"], credential_versions__revoked_at__isnull=True,
         ).exists():
             raise ValidationError("The quoted registrar credential changed. Check live pricing again.")
+        if quote and quote.get("connection_updated_at") and not IntegrationConnection.objects.filter(
+            pk=quote["connection_id"], updated_at=quote["connection_updated_at"],
+        ).exists():
+            raise ValidationError("Registrar connection changed. Check supplier pricing again.")
         check_mutation(request.user, payload["confirm_password"], payload["totp_code"])
+        if changes is not None:
+            draft.update(changes)
+            row.description = changes["description"]
         draft["revision"] = payload["expected_revision"] + 1
         metadata["period_pricing_v1"] = draft
         if quote:
@@ -254,6 +280,9 @@ def publish_tld_price_card(request):
                     raise ValidationError("Transfer price cannot be lower than supplier cost.")
                 metadata["published_registrar_cost_v1"]["transfer_cost"]=quote["transfer_cost"]
                 row.transfer_price=transfer
+            if changes is not None:
+                draft["registration"]["1"] = str(retail["registration"])
+                draft["renewal"]["1"] = str(retail["renewal"])
             row.register_price = retail["registration"]
             row.renewal_price = retail["renewal"]
             row.status = "active"

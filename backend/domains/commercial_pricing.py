@@ -31,12 +31,14 @@ from providers.resellerclub_live import ResellerClubUnavailable
 from settings_registry.models import Setting, SettingGroup
 from .models import TLDPricing
 from .public_registrar import LIVE_AVAILABILITY_ADAPTERS
-from .tld_pricing_admin import _money, _publication_number, rate_card_draft
+from .tld_pricing_admin import _money, _publication_number, rate_card_draft, TLD_RE
+from providers.connection_registrar_views import TLD_SUPPLIER_QUOTE_SALT
 
 PREFIX = "commercial_markup_v1_"
 HEADERS = {"Cache-Control": "private, no-store"}
 SCOPES = ("domains", "hosting")
 IMPORT_SALT = "domains.supplier-price-import.v1"
+CATALOGUE_LIMIT = 500
 
 
 def read_rule(scope, *, lock=False):
@@ -111,9 +113,8 @@ def _import_input(data):
             if not isinstance(item, dict) or set(item) != {"domain", "expected_revision"} or type(item["expected_revision"]) is not int or item["expected_revision"] < 0:
                 raise ValidationError("Invalid sample or revision.")
             if row.adapter_key == "namecheap" and isinstance(item["domain"], str) and item["domain"].startswith("."):
-                from providers.registrar_names import STANDARD_TLDS
                 tld = item["domain"]
-                if tld not in {"." + suffix for suffix in STANDARD_TLDS}:
+                if len(tld)>50 or not TLD_RE.fullmatch(tld):
                     raise ValidationError("Unsupported standard extension.")
             else:
                 domain = standard_pricing_candidate(item["domain"], row.adapter_key)
@@ -183,12 +184,15 @@ def bulk_tld_import(request):
     if not isinstance(data, dict):
         raise ValidationError("Use the bulk import fields.")
     action = data.get("action")
+    preserve_prices = False
+    publication_quote = None
+    new_only = False
     base = {"confirm_password", "totp_code"}
     if action == "commit":
         if set(data) != base | {"action", "quote", "ngn_per_supplier_unit"}:
             raise ValidationError("Use the signed import fields.")
         try:
-            if not isinstance(data["quote"], str) or len(data["quote"]) > 12000:
+            if not isinstance(data["quote"], str) or len(data["quote"]) > 250000:
                 raise signing.BadSignature()
             proof = signing.loads(data["quote"], salt=IMPORT_SALT, max_age=300)
             if proof["actor"] != str(request.user.pk):
@@ -197,6 +201,9 @@ def bulk_tld_import(request):
             snapshot, rule, currency, checked_at = proof["identity"], proof["rule"], proof["currency"], proof["checked_at"]
             prepared = [(tld, item, {k: Decimal(v) for k,v in costs.items()}) for tld,item,costs in proof["prices"]]
             domains = {tld: item for tld,item,_ in prepared}
+            preserve_prices = proof.get("preserve_prices", False)
+            new_only = proof.get("new_only", False)
+            publication_quote = proof.get("publication_quote")
         except (signing.BadSignature, KeyError, TypeError, ValueError, IntegrationConnection.DoesNotExist):
             raise ValidationError("Supplier pricing preview expired or changed. Retrieve prices again.") from None
         if identity(row) != snapshot or read_rule("domains") != rule:
@@ -205,11 +212,60 @@ def bulk_tld_import(request):
             raise VaultUnavailable()
         fx = Decimal(1) if currency == "NGN" else _publication_number(data["ngn_per_supplier_unit"], "exchange rate")
         check_mutation(request.user, data["confirm_password"], data["totp_code"])
+    elif action == "catalogue":
+        if set(data) != base | {"action", "connection_id", "policy_revision"}:
+            raise ValidationError("Use the supplier catalogue fields.")
+        try:
+            row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft", adapter_key="namecheap")
+        except (ValueError, TypeError, AttributeError, IntegrationConnection.DoesNotExist):
+            raise ValidationError("Choose a live Namecheap connection.") from None
+        rule = read_rule("domains")
+        if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
+            return Response({"detail":"Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
+        if not ready():
+            raise VaultUnavailable()
+        check_mutation(request.user, data["confirm_password"], data["totp_code"])
+        snapshot = identity(row)
+        try:
+            inventory = namecheap_price_inventory(row.public_settings, pricing_token(row))
+        except (ProviderReadbackFailed, VaultUnavailable, IntegrationCredentialVersion.DoesNotExist, KeyError):
+            raise ValidationError("Supplier inventory could not be retrieved.") from None
+        existing = set(TLDPricing.objects.filter(tld__in=inventory).values_list("tld", flat=True))
+        priced = []
+        currencies = set()
+        for tld, quote in inventory.items():
+            if tld in existing:
+                continue
+            try:
+                costs = {op: str(_publication_number(quote[op+"_cost"], "supplier cost")) for op in ("registration","renewal","transfer") if op+"_cost" in quote}
+                if not {"registration","renewal"} <= costs.keys():
+                    continue
+            except ValidationError:
+                continue
+            currencies.add(quote["currency"])
+            priced.append([tld, {"domain":tld, "expected_revision":0}, costs])
+        if len(currencies)>1:
+            raise ValidationError("Supplier returned multiple currencies. Import them separately.")
+        if not priced:
+            raise ValidationError("No new priced extensions found.")
+        total = len(priced)
+        result = priced[:CATALOGUE_LIMIT]
+        checked_at = timezone.now().isoformat()
+        currency = currencies.pop()
+        proof = {"actor":str(request.user.pk),"connection_id":str(row.pk),"identity":snapshot,"rule":rule,
+                 "currency":currency,"checked_at":checked_at,"prices":result,"new_only":True}
+        return Response({"supplier_currency":currency,"retail_currency":"NGN","checked_at":checked_at,
+                         "results":[{"tld":tld,"costs":costs} for tld,_,costs in result],
+                         "catalogue_remaining":total-len(result), "existing_skipped":len(existing),
+                         "quote":signing.dumps(proof,salt=IMPORT_SALT,compress=True),"published":False},headers=HEADERS)
     else:
         common = base | {"connection_id", "samples", "policy_revision"}
-        if (action == "preview" and set(data) != common | {"action"}) or (action is None and set(data) != common | {"supplier_currency", "ngn_per_supplier_unit"}) or action not in (None,"preview"):
+        if (action == "preview" and set(data) not in (common | {"action"}, common | {"action", "preserve_prices"})) or (action is None and set(data) != common | {"supplier_currency", "ngn_per_supplier_unit"}) or action not in (None,"preview"):
             raise ValidationError("Use the bulk import fields.")
         row, domains = _import_input(data)
+        preserve_prices = data.get("preserve_prices", False)
+        if type(preserve_prices) is not bool or (preserve_prices and (len(domains) != 1 or not next(iter(domains.values()))["expected_revision"])):
+            raise ValidationError("Preserve prices is available for an existing price card only.")
         rule = read_rule("domains")
         if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
             return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
@@ -221,7 +277,14 @@ def bulk_tld_import(request):
         checked_at = timezone.now().isoformat()
         if action == "preview":
             result = [[tld,item,{k:str(v) for k,v in costs.items()}] for tld,item,costs in prepared]
-            proof = {"actor":str(request.user.pk),"connection_id":str(row.pk),"identity":snapshot,"rule":rule,
+            if len(prepared) == 1 and row.adapter_key in LIVE_AVAILABILITY_ADAPTERS:
+                tld, _, costs = prepared[0]
+                publication_quote = signing.dumps({
+                    "actor_id": str(request.user.pk), "connection_id": str(row.pk),
+                    "credential_version": row.current_version, "tld": tld, "currency": currency, "connection_updated_at": row.updated_at.isoformat(),
+                    **{op+"_cost": str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key=="resellerclub"},
+                }, salt=TLD_SUPPLIER_QUOTE_SALT)
+            proof = {"preserve_prices":preserve_prices, "publication_quote":publication_quote, "actor":str(request.user.pk),"connection_id":str(row.pk),"identity":snapshot,"rule":rule,
                      "currency":currency,"checked_at":checked_at,"prices":result}
             return Response({"supplier_currency":currency,"retail_currency":"NGN","checked_at":checked_at,
                              "results":[{"tld":tld,"costs":costs} for tld,_,costs in result],
@@ -237,9 +300,10 @@ def bulk_tld_import(request):
             pricing_token(current)
             locked = {r.tld: r for r in TLDPricing.objects.select_for_update().filter(tld__in=domains).order_by("tld")}
             for tld, item, _ in prepared:
-                if (rate_card_draft(locked[tld])["revision"] if tld in locked else 0) != item["expected_revision"]:
+                if (preserve_prices and tld not in locked) or (new_only and tld in locked) or (rate_card_draft(locked[tld])["revision"] if tld in locked else 0) != item["expected_revision"]:
                     return Response({"detail": "An extension changed. Refresh before importing."}, status=409, headers=HEADERS)
             results = []
+            new_cards = []
             for tld, item, costs in prepared:
                 card = locked.get(tld) or TLDPricing(tld=tld, status="inactive")
                 metadata = dict(card.metadata or {})
@@ -248,7 +312,7 @@ def bulk_tld_import(request):
                 effective_rule = {**rule, **individual} if isinstance(individual, dict) else rule
                 prices = {key: retail_price(value * fx, effective_rule) for key, value in costs.items()}
                 transfer = prices.get("transfer", Decimal("0.00"))
-                if card.status != "active":
+                if card.status != "active" and not preserve_prices:
                     card.register_price, card.renewal_price, card.transfer_price = prices["registration"], prices["renewal"], transfer
                 revision = item["expected_revision"] + 1
                 evidence = {"supplier_currency": currency, "ngn_per_unit": str(fx), "costs": {k: str(v) for k,v in costs.items()},
@@ -259,15 +323,27 @@ def bulk_tld_import(request):
                 metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": previous.get("description", card.description) or "",
                     **{op: {"1": str(prices[op]), **{term: (
                         previous.get(op, {}).get(term) if same_supplier and previous.get(op, {}).get("1") == str(prices[op]) and previous.get(op, {}).get(term) is not None
-                        else str(prices[op] * int(term)) if action == "commit" and prices[op] * int(term) <= Decimal("99999999.99")
+                        else str(prices[op] + prices["renewal"] * (int(term)-1)) if action == "commit" and prices[op] + prices["renewal"] * (int(term)-1) <= Decimal("99999999.99")
                         else None) for term in ("2", "3", "5", "10")}} for op in ("registration", "renewal")},
                     "transfer_price": str(transfer), "markup_rule": individual}
+                if preserve_prices:
+                    metadata["period_pricing_v1"] = {**previous, "revision": revision}
                 metadata["supplier_import_v1"] = evidence
                 card.metadata = metadata
+                if new_only:
+                    new_cards.append(card)
+                    continue
                 card.save()
                 AuditLog.objects.create(actor=request.user, action="settings_updated", entity_type="TLDPricing",
                     entity_id=str(card.pk), entity_name=tld, details={"import_revision": revision, "supplier_evidence": evidence, "published": False})
                 results.append({**rate_card_draft(card), "supplier_import": evidence})
+            if new_cards:
+                TLDPricing.objects.bulk_create(new_cards, batch_size=100)
+                AuditLog.objects.bulk_create([AuditLog(actor=request.user, actor_email=request.user.email, actor_role=request.user.role,
+                    action="settings_updated", entity_type="TLDPricing", entity_id=str(card.pk), entity_name=card.tld,
+                    details={"import_revision":1, "supplier_evidence":card.metadata["supplier_import_v1"], "published":False})
+                    for card in new_cards],batch_size=100)
+                results.extend(rate_card_draft(card) for card in new_cards)
     except (IntegrityError, IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist):
         return Response({"detail": "A price or connection changed. Refresh."}, status=409, headers=HEADERS)
-    return Response({"results": results, "published": False}, headers=HEADERS)
+    return Response({"results": results, "published": False, "publication_quote":publication_quote}, headers=HEADERS)

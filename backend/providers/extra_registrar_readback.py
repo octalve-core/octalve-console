@@ -34,16 +34,16 @@ def _amount(value):
     return Decimal(value)
 
 
-def _xml(response):
+def _xml(response, limit=MAX_BYTES):
     if response.status_code != 200:
         raise ProviderReadbackFailed()
     length = response.headers.get("Content-Length", "")
-    if length and (not str(length).isdigit() or int(length) > MAX_BYTES):
+    if length and (not str(length).isdigit() or int(length) > limit):
         raise ProviderReadbackFailed()
     body = bytearray()
     for chunk in response.iter_content(chunk_size=4096):
         body.extend(chunk)
-        if len(body) > MAX_BYTES:
+        if len(body) > limit:
             raise ProviderReadbackFailed()
     return ElementTree.fromstring(body, forbid_entities=True, forbid_external=True)
 
@@ -165,10 +165,9 @@ def _namecheap_price_table(root, tld):
 
 
 @sensitive_variables("secret", "session", "response", "params")
-def namecheap_price_inventory(public, secret, tld, *, session_factory=None):
+def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None):
     """Fixed live origin, standard extensions only, no domain mutation."""
-    from .registrar_names import STANDARD_TLDS
-    if tld not in {"." + suffix for suffix in STANDARD_TLDS}:
+    if tld is not None and (not isinstance(tld,str) or len(tld)>50 or not re.fullmatch(r"\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?){0,2}",tld)):
         raise ProviderReadbackFailed()
     session = (session_factory or requests.Session)()
     session.trust_env = False
@@ -180,10 +179,33 @@ def namecheap_price_inventory(public, secret, tld, *, session_factory=None):
             raise ProviderReadbackFailed()
         params = {"ApiUser": user, "UserName": user, "ApiKey": secret, "ClientIp": str(ip),
                   "Command": "namecheap.users.getPricing", "ProductType": "DOMAIN",
-                  "ProductCategory": "DOMAINS", "ProductName": tld[1:].upper()}
+                  "ProductCategory": "DOMAINS"}
+        if tld is not None:
+            params["ProductName"] = tld[1:].upper()
         with session.get(NAMECHEAP["live"], params=params, timeout=(3, 8), verify=True,
                          allow_redirects=False, stream=True) as response:
-            return _namecheap_price_table(_xml(response), tld)
+            root = _xml(response, 4 * 1024 * 1024 if tld is None else MAX_BYTES)
+            if tld is not None:
+                return _namecheap_price_table(root, tld)
+            # Native inventory is intentionally draft-only: a price does not
+            # establish registry eligibility, availability, or execution capability.
+            ns = "{http://api.namecheap.com/xml.response}" if root.tag.startswith("{") else ""
+            names = set()
+            for product in root.iter(ns+"Product"):
+                name = "."+product.get("Name", "").lower()
+                if len(name)<=50 and re.fullmatch(r"\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?){0,2}", name):
+                    names.add(name)
+            if not names or len(names)>2000:
+                raise ProviderReadbackFailed()
+            result = {}
+            for name in sorted(names):
+                try:
+                    result[name] = _namecheap_price_table(root, name)
+                except ProviderReadbackFailed:
+                    continue
+            if not result:
+                raise ProviderReadbackFailed()
+            return result
     except (requests.RequestException, ValueError, TypeError, KeyError, InvalidOperation, DefusedXmlException, ParseError):
         raise ProviderReadbackFailed() from None
     finally:

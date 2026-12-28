@@ -34,6 +34,9 @@ assert.ok(pricing.includes("visible.slice")&&pricing.includes("currentPage*25"))
 const bulk=get("features/admin/settings/components/BulkRegistrarPricing.tsx");
 assert.ok(!bulk.includes("Sample domain names")&&bulk.includes("standard extensions")&&bulk.includes("supplier_currency")&&bulk.includes('action:"preview"')&&bulk.includes('action:"commit"'));
 assert.ok(pricing.includes("Generate totals")&&pricing.includes("Discount (%)"));
+assert.ok(pricing.indexOf("Check supplier prices")<pricing.indexOf("Individual markup"),"Supplier pricing must precede markup");
+assert.ok(pricing.includes("Save &amp; publish")&&pricing.includes("draft_prices:prices")&&pricing.includes("Live: {money(pub)} · Saved draft"));
+assert.ok(bulk.includes("Import all new Namecheap extensions")&&bulk.includes('action:"catalogue"')&&bulk.includes("preserve_prices:true"));
 const domains=get("features/admin/views/AdminResourceListView.tsx");
 assert.ok(!domains.includes("RegistrarLaunchReview")&&domains.includes("AdminDNSClaimQueue")&&domains.includes("/admin/integrations?category=Domains"));
 const targets=[...links.matchAll(/href:"(\/admin\/[^"]+)"/g)].map(x=>x[1]);

@@ -275,6 +275,58 @@ class TLDPriceSettingsTests(TestCase):
             card = TLDPricing.objects.get(tld=".com")
             self.assertEqual(card.status, "inactive")
             self.assertEqual(card.register_price, Decimal("24000.00"))
-            self.assertEqual(card.metadata["period_pricing_v1"]["registration"]["2"], "48000.00")
+            self.assertEqual(card.metadata["period_pricing_v1"]["registration"]["2"], "52800.00")
             self.assertEqual(card.metadata["period_pricing_v1"]["renewal"]["3"], "86400.00")
             self.assertEqual(self.client.post(URL+"import/", body, format="json").status_code, 409)
+
+    def test_supplier_refresh_preserves_saved_prices_and_publishes_same_matrix(self):
+        from domains.commercial_pricing import LIVE_AVAILABILITY_ADAPTERS
+        initial=self.client.post(URL,payload(tld=".com"),format="json")
+        self.assertEqual(initial.status_code,200,initial.data)
+        row=IntegrationConnection.objects.create(adapter_key="resellerclub",label="Synthetic quote",
+            environment="live",state="draft",current_version=1,created_by=self.owner)
+        IntegrationCredentialVersion.objects.create(connection=row,version=1,key_id="v1",ciphertext="synthetic")
+        auth={"confirm_password":PASSWORD,"totp_code":"123456"}
+        with patch("domains.commercial_pricing.ready",return_value=True),patch("domains.commercial_pricing.check_mutation"),patch("domains.commercial_pricing.token",return_value="synthetic"),patch.dict(LIVE_AVAILABILITY_ADAPTERS,{"resellerclub":lambda *a:{"registrable":True,"currency":"USD","registration_cost":"10.00","renewal_cost":"11.00","transfer_cost":"10.00"}}):
+            preview=self.client.post(URL+"import/",{"action":"preview","connection_id":str(row.pk),
+                "samples":[{"domain":".com","expected_revision":1}],"policy_revision":0,"preserve_prices":True,**auth},format="json")
+            self.assertEqual(preview.status_code,200,preview.data)
+            imported=self.client.post(URL+"import/",{"action":"commit","quote":preview.data["quote"],"ngn_per_supplier_unit":"1500",**auth},format="json")
+            self.assertEqual(imported.status_code,200,imported.data)
+        self.assertEqual(imported.data["results"][0]["registration"]["2"],"28500.00")
+        self.assertEqual(imported.data["results"][0]["registration"]["1"],"15000.00")
+        self.assertTrue(imported.data["publication_quote"])
+        edits={"registration":{"1":"18430.50","2":"36861.00","3":None,"5":None,"10":None},
+               "renewal":{"1":"18430.50","2":"36861.00","3":None,"5":None,"10":None},
+               "transfer_price":"16000.00","description":"Updated","markup_rule":{"mode":"percent","amount":"10"}}
+        publish={"action":"publish","tld":".com","expected_revision":2,"supplier_quote":imported.data["publication_quote"],
+                 "pricing_mode":"fixed","ngn_per_supplier_unit":"1500","draft_prices":edits,**auth}
+        res=self.client.post(URL+"publication/",publish,format="json")
+        self.assertEqual(res.status_code,200,res.data)
+        self.assertEqual(res.data["published_prices"]["registration"],"18430.50")
+        self.assertEqual(res.data["registration"]["2"],"36861.00")
+        self.assertEqual(res.data["published_prices"]["renewal"],"18430.50")
+        self.assertEqual(self.client.post(URL+"publication/",publish,format="json").status_code,409)
+
+    def test_namecheap_full_inventory_import_preserves_existing_and_is_not_public(self):
+        row=IntegrationConnection.objects.create(adapter_key="namecheap",label="Synthetic inventory",
+            environment="live",state="draft",current_version=1,created_by=self.owner)
+        auth={"confirm_password":PASSWORD,"totp_code":"123456"}
+        TLDPricing.objects.create(tld=".com",status="active",register_price="19000.00",renewal_price="20000.00",transfer_price="21000.00")
+        costs={"currency":"USD","registration_cost":"10.00","renewal_cost":"12.00"}
+        inventory={".com":costs,**{f".fixture{i}":costs for i in range(125)}}
+        with patch("domains.commercial_pricing.ready",return_value=True),patch("domains.commercial_pricing.check_mutation"),patch("domains.commercial_pricing.pricing_token",return_value="synthetic"),patch("domains.commercial_pricing.namecheap_price_inventory",return_value=inventory) as vendor:
+            preview=self.client.post(URL+"import/",{"action":"catalogue","connection_id":str(row.pk),"policy_revision":0,**auth},format="json")
+            self.assertEqual(preview.status_code,200,preview.data)
+            self.assertEqual(preview.data["existing_skipped"],1)
+            self.assertEqual(len(preview.data["results"]),125)
+            commit={"action":"commit","quote":preview.data["quote"],"ngn_per_supplier_unit":"1500",**auth}
+            result=self.client.post(URL+"import/",commit,format="json")
+            self.assertEqual(result.status_code,200,result.data)
+            self.assertEqual(len(result.data["results"]),125)
+            self.assertEqual(self.client.post(URL+"import/",commit,format="json").status_code,409)
+            vendor.assert_called_once()
+        self.assertEqual(TLDPricing.objects.filter(status="inactive").count(),125)
+        self.assertEqual(TLDPricing.objects.get(tld=".com").register_price,Decimal("19000.00"))
+        self.assertEqual(AuditLog.objects.filter(entity_type="TLDPricing",action="settings_updated").count(),125)
+        self.assertEqual(TLDPricing.objects.get(tld=".fixture0").metadata["period_pricing_v1"]["registration"]["2"],"33000.00")
