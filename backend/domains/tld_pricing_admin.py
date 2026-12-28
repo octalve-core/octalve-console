@@ -81,6 +81,7 @@ def rate_card_draft(row):
         "published_status": row.status,
         "published_prices": {"registration": str(row.register_price), "renewal": str(row.renewal_price), "transfer": str(row.transfer_price)} if row.status == "active" else None,
         "published_registrar": metadata.get("published_registrar") if row.status == "active" else None,
+        "supplier_import": metadata.get("supplier_import_v1"),
         "registrar_quote_verified": False,
         "checkout_enabled": False,
     }

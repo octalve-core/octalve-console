@@ -5,6 +5,7 @@ import {useEffect,useState,type FormEvent} from "react";
 import {AlertTriangle,CheckCircle2,RefreshCcw,ShieldCheck,Globe,Search,PlugZap} from "lucide-react";
 import {api} from "@/lib/api/client";
 import {readConnectionOverview,type DraftConnection} from "../../integrations/connection-readback";
+import {BulkRegistrarPricing} from "./BulkRegistrarPricing";
 import {RegistrarQuotePanel} from "../../integrations/RegistrarQuotePanel";
 
 type Period="1"|"2"|"5"|"10";
@@ -146,6 +147,7 @@ export function DomainRateCardSettings(){
     <button type="button" onClick={()=>choose("")} className="mt-3 rounded-xl border border-console-line px-4 py-2 text-sm font-medium text-console-primary">Add extension</button>
    </div>
   </div>
+  <BulkRegistrarPricing registrarId={registrarId} cards={cards} onImported={()=>void load(selected)}/>
   <div className="rounded-2xl border border-console-line bg-white p-5 shadow-sm">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div>

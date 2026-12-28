@@ -1,6 +1,7 @@
 # domains/urls.py
 
 from django.urls import path, include
+from .commercial_pricing import markup_policy, bulk_tld_import
 from .tld_pricing_admin import admin_tld_price_cards, publish_tld_price_card
 from .pilot import domain_pilot
 from .live_registration import registration_checkout
@@ -29,6 +30,8 @@ urlpatterns = [
     path("admin/launch-review/", registrar_launch_review, name="registrar-launch-review"),
     path("combined-cart/", combined_cart, name="combined-domain-cart"),
     path("sandbox-purchase/", domain_pilot, name="domain-sandbox-purchase"),
+    path("admin/markup/<str:scope>/", markup_policy, name="commercial-markup"),
+    path("admin/tld-price-cards/import/", bulk_tld_import, name="bulk-tld-import"),
     path("admin/tld-price-cards/", admin_tld_price_cards, name="admin-tld-price-cards"),
     path("admin/tld-price-cards/publication/", publish_tld_price_card, name="publish-tld-price-card"),
     path('', include(router.urls)),

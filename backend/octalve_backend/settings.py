@@ -14,6 +14,10 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 
 import os
+from .pillow_guard import install as install_pillow_guard
+
+install_pillow_guard()
+
 import environ
 
 from datetime import timedelta
