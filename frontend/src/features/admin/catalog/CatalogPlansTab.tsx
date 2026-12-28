@@ -23,6 +23,7 @@ function Field({label,children}:{label:string;children:ReactNode}){
 }
 export function CatalogPlansTab(p:Props){
  const [markup,setMarkup]=useState("");
+ const [query,setQuery]=useState("");
  const [globalRule,setGlobalRule]=useState<MarkupRule|null>(null);
  const [mode,setMode]=useState<"percent"|"fixed">("percent");
  const selected=p.packages.find(x=>String(x.id)===p.packageId);
@@ -34,8 +35,11 @@ export function CatalogPlansTab(p:Props){
  const availableKeys=periods.filter(item=>!p.cycles.some(c=>c.cycle_key===item.key));
  return <div className="space-y-5">
   <div><h2 className="text-xl font-medium tracking-tight text-console-ink">Build a hosting plan</h2>
-   <p className="mt-1 text-sm text-console-muted">Prepare shared or WordPress hosting offers using their verified supplier package. Other product types remain in Products until their fulfilment adapters are qualified.</p>
+   <p className="mt-1 text-sm text-console-muted">Manage shared and WordPress plans.</p>
   </div>
+  <Panel><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-medium">Existing hosting plans</h3><input aria-label="Search hosting plans" className={field+" mt-0 sm:max-w-xs"} placeholder="Search plans" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+   <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead className="bg-slate-50 text-console-muted"><tr>{["Plan","Product","Default price",""].map((label,i)=><th key={i} className="p-3 text-xs font-medium">{label}</th>)}</tr></thead><tbody>{hostingPlans.filter(plan=>plan.name.toLowerCase().includes(query.toLowerCase())).map(plan=>{const cycle=(plan.billing_cycles||[]).find(c=>c.is_active&&c.is_default);return <tr key={plan.id} className="border-t border-console-line"><td className="p-3 font-medium">{plan.name}</td><td className="p-3">{hostingProducts.find(product=>product.id===plan.product)?.name??"—"}</td><td className="p-3 tabular-nums">{cycle?plan.currency+" "+cycle.price+" / "+(periods.find(t=>t.key===cycle.cycle_key)?.label??cycle.cycle_key):"—"}</td><td className="p-3 text-right"><button className="rounded-lg border border-console-line px-3 py-2 text-xs font-medium text-console-primary" type="button" onClick={()=>p.onRevision(String(plan.id))}>Edit</button></td></tr>})}{!hostingPlans.filter(plan=>plan.name.toLowerCase().includes(query.toLowerCase())).length?<tr><td colSpan={4} className="p-6 text-center text-console-muted">No matching hosting plans.</td></tr>:null}</tbody></table></div>
+  </Panel>
   <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(340px,1fr)]">
    <div className="min-w-0 space-y-5">
     <Panel>

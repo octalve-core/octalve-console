@@ -29,10 +29,13 @@ const pricing=get("features/admin/settings/components/DomainRateCardSettings.tsx
 assert.ok(pricing.includes("SensitiveActionDialog")&&!pricing.includes('name="confirm_password"')&&!pricing.includes('name="totp_code"'));
 assert.ok(pricing.includes('["1","2","3","5","10"]')&&pricing.includes("Supplier costs"));
 assert.ok(pricing.includes("editorHref(c.tld)")&&pricing.includes("editTld&&draft")&&!pricing.includes("scrollIntoView"));
-assert.ok(pricing.includes("Change registrar")&&pricing.includes("RegistrarQuotePanel")&&pricing.includes("Saved registrars"));
+assert.ok(pricing.includes("Change registrar")&&pricing.includes("RegistrarQuotePanel")&&pricing.includes("Manage registrars")&&!pricing.includes("Saved registrars"));
 assert.ok(pricing.includes("visible.slice")&&pricing.includes("currentPage*25"));
 const bulk=get("features/admin/settings/components/BulkRegistrarPricing.tsx");
-assert.ok(!bulk.includes("Sample domain names")&&bulk.includes("standard extensions"));
+assert.ok(!bulk.includes("Sample domain names")&&bulk.includes("standard extensions")&&bulk.includes("supplier_currency")&&bulk.includes('action:"preview"')&&bulk.includes('action:"commit"'));
+assert.ok(pricing.includes("Generate totals")&&pricing.includes("Discount (%)"));
+const domains=get("features/admin/views/AdminResourceListView.tsx");
+assert.ok(!domains.includes("RegistrarLaunchReview")&&domains.includes("AdminDNSClaimQueue")&&domains.includes("/admin/integrations?category=Domains"));
 const targets=[...links.matchAll(/href:"(\/admin\/[^"]+)"/g)].map(x=>x[1]);
 assert.ok(targets.includes("/admin/servers")&&targets.includes("/admin/gateways")&&targets.includes("/admin/billing/domains"),
  "Hosting, payment and domain management must be distinct");

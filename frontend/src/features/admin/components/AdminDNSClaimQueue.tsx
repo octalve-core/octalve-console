@@ -1,10 +1,12 @@
 "use client";
 
-import {useEffect,useState,type FormEvent} from "react";
-import {Globe2,ShieldCheck,RefreshCw} from "lucide-react";
+import {useEffect,useState} from "react";
+import {Globe2,RefreshCw} from "lucide-react";
 import {Panel} from "@/components/design-system/Panel";
 import {adminApi,type ExternalDNSClaim} from "@/lib/api/endpoints";
 import {readConnectionOverview,type DraftConnection} from "@/features/admin/integrations/connection-readback";
+
+import {SensitiveActionDialog,type StepUpCredentials} from "@/components/design-system/SensitiveActionDialog";
 
 const pending = (claim:ExternalDNSClaim)=>claim.state==="pending"&&
   Date.parse(claim.expires_at)>Date.now();
@@ -16,6 +18,7 @@ export function AdminDNSClaimQueue(){
   const [selected,setSelected]=useState("");
   const [connectionId,setConnectionId]=useState("");
   const [busy,setBusy]=useState(false);
+  const [confirm,setConfirm]=useState(false);
   const [issue,setIssue]=useState("");
   const [message,setMessage]=useState("");
 
@@ -45,27 +48,22 @@ export function AdminDNSClaimQueue(){
     return()=>{active=false;};
   },[]);
 
-  async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();
+  async function submit(auth:StepUpCredentials){
     if(!selected||!connectionId||busy)return;
-    const form=event.currentTarget,fields=new FormData(form);
     setBusy(true);setIssue("");setMessage("");
     try{
       const result=await adminApi.verifyExternalDnsClaim({
         claim_id:selected,connection_id:connectionId,
-        confirm_password:String(fields.get("password")||""),
-        totp_code:String(fields.get("totp")||""),
+        ...auth,
       });
-      form.reset();
       if(result.state!=="verified"||result.registration_confirmed!==false||
          result.execution_enabled!==false||!result.domain_id)
         throw Error("DNS verification receipt is incomplete.");
       setMessage("Cloudflare zone control verified. The customer must now approve read-only access.");
-      setSelected("");setConnectionId("");
+      setSelected("");setConnectionId("");setConfirm(false);
       await refresh();
     }catch{
       setIssue("Verification could not be confirmed. Check the exact zone, TXT challenge, saved connection and your fresh account verification.");
-      form.reset();
     }finally{setBusy(false);}
   }
 
@@ -79,8 +77,7 @@ export function AdminDNSClaimQueue(){
         <div>
           <h2 className="text-base font-medium text-console-ink">External domain DNS verification</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-console-muted">
-            Confirm each customer's short-lived TXT proof against the exact saved
-            Cloudflare zone. This does not register, renew or transfer a domain.
+            Verify customer ownership using a Cloudflare TXT record.
           </p>
         </div>
       </div>
@@ -91,14 +88,14 @@ export function AdminDNSClaimQueue(){
       </button>:null}
     </div>
     {!available?<p className="mt-4 text-sm text-console-muted">
-      DNS-only onboarding is not available to this account or has not been activated.
+      DNS verification is currently unavailable.
     </p>:null}
     {available?<div className="mt-4 space-y-3">
       <p className="text-sm text-console-muted">
         {open.length?open.length+" pending requests in this view":
           "There are no unexpired claims awaiting verification."}
       </p>
-      {open.length>0?<form autoComplete="off" onSubmit={e=>void submit(e)}
+      {open.length>0?<form autoComplete="off" onSubmit={e=>{e.preventDefault();setIssue("");setConfirm(true);}}
         className="space-y-4 rounded-xl border border-console-line bg-slate-50 p-4">
         <label className="block text-sm font-medium text-console-ink">
           Customer request
@@ -120,28 +117,14 @@ export function AdminDNSClaimQueue(){
             </option>)}
           </select>
         </label>
-        <div className="flex items-center gap-2 text-xs text-console-muted">
-          <ShieldCheck className="h-4 w-4"/>The API will recheck the zone and
-          TXT value. Read-only provider access is required.
-        </div>
-        <label className="block text-sm font-medium text-console-ink">
-          Current account password
-          <input required type="password" name="password" autoComplete="off"
-            className="mt-2 min-h-11 w-full rounded-lg border border-console-line bg-white px-3"/>
-        </label>
-        <label className="block text-sm font-medium text-console-ink">
-          Fresh six-digit authenticator code
-          <input required name="totp" type="text" inputMode="numeric"
-            pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"
-            className="mt-2 min-h-11 w-full rounded-lg border border-console-line bg-white px-3"/>
-        </label>
         <button type="submit" disabled={busy||!selected||!connectionId}
           className="min-h-11 rounded-xl bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50">
-          {busy?"Verifying…":"Verify TXT and prepare read-only access"}
+          {busy?"Verifying…":"Verify ownership"}
         </button>
       </form>:null}
     </div>:null}
-    {issue?<p role="alert" className="mt-3 text-sm text-rose-700">{issue}</p>:null}
+    <SensitiveActionDialog open={confirm} title="Verify domain ownership" busy={busy} error={issue} onClose={()=>setConfirm(false)} onConfirm={auth=>void submit(auth)}/>
+    {issue&&!confirm?<p role="alert" className="mt-3 text-sm text-rose-700">{issue}</p>:null}
     {message?<p role="status" className="mt-3 text-sm text-console-ink">{message}</p>:null}
   </Panel>;
 }

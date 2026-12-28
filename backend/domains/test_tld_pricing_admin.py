@@ -248,3 +248,33 @@ class TLDPriceSettingsTests(TestCase):
         self.assertEqual(saved.register_price, Decimal("15000.00"))
         self.assertIsNone(saved.metadata["period_pricing_v1"]["registration"]["3"])
         self.assertNotIn("published_registrar", saved.metadata)
+
+
+    def test_detected_currency_preview_and_commit_are_revision_bound(self):
+        from domains.commercial_pricing import LIVE_AVAILABILITY_ADAPTERS
+        row = IntegrationConnection.objects.create(adapter_key="resellerclub", label="GBP inventory",
+            environment="live", state="draft", current_version=1, created_by=self.owner)
+        auth = {"confirm_password": PASSWORD, "totp_code": "123456"}
+        rule = {"mode": "percent", "amount": "20", "currency": "NGN", "expected_revision": 0, **auth}
+        with patch("domains.commercial_pricing.check_mutation"), patch("domains.commercial_pricing.ready", return_value=True), patch("domains.commercial_pricing.token", return_value="synthetic"):
+            self.assertEqual(self.client.post("/api/domains/admin/markup/domains/", rule, format="json").status_code, 200)
+            with patch.dict(LIVE_AVAILABILITY_ADAPTERS, {"resellerclub": lambda *args: {
+                "registrable": True, "currency": "GBP", "registration_cost": "10.00",
+                "renewal_cost": "12.00", "transfer_cost": "11.00"}}):
+                response = self.client.post(URL+"import/", {"action": "preview", "connection_id": str(row.pk),
+                    "samples": [{"domain": ".com", "expected_revision": 0}], "policy_revision": 1, **auth}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["supplier_currency"], "GBP")
+            self.assertFalse(TLDPricing.objects.exists())
+            body = {"action":"commit", "quote":response.data["quote"], "ngn_per_supplier_unit":"2000", **auth}
+            invalid = self.client.post(URL+"import/", {**body, "quote":body["quote"]+"x"}, format="json")
+            self.assertEqual(invalid.status_code, 400)
+            result = self.client.post(URL+"import/", body, format="json")
+            self.assertEqual(result.status_code, 200, result.data)
+            self.assertFalse(result.data["published"])
+            card = TLDPricing.objects.get(tld=".com")
+            self.assertEqual(card.status, "inactive")
+            self.assertEqual(card.register_price, Decimal("24000.00"))
+            self.assertEqual(card.metadata["period_pricing_v1"]["registration"]["2"], "48000.00")
+            self.assertEqual(card.metadata["period_pricing_v1"]["renewal"]["3"], "86400.00")
+            self.assertEqual(self.client.post(URL+"import/", body, format="json").status_code, 409)

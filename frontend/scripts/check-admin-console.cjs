@@ -55,13 +55,13 @@ requireParts("features/admin/settings/components/AdminSettingsTopics.tsx",[
 requireParts("features/admin/settings/components/AdminSettingsActions.tsx",[
  "ActionLink","links.map"]);
 requireParts("features/admin/views/CatalogAuthorityWorkbench.tsx",[
- "AdminCatalogIntro","api.get(\"/catalog/offer-drafts/\")",
+ "CatalogWorkspaceNavigation","api.get(\"/catalog/offer-drafts/\")",
  "async function saveDraft()","async function approveSupplierPackage()",
  "publish/"]);
 for(const file of [
  "AdminOverviewMetrics.tsx","AdminQuickActions.tsx","AdminResourceDirectory.tsx",
  "AdminRecordDetailPanel.tsx","AdminGenericDirectory.tsx","AdminSettingsDirectory.tsx",
- "AdminSettingsSectionPanel.tsx","AdminEditorFields.tsx","AdminCatalogIntro.tsx"
+ "AdminSettingsSectionPanel.tsx","AdminEditorFields.tsx"
 ]){
  const p="features/admin/components/"+file,body=read(p);
  if(/from\s*["'][^"']+\.css["']|\b(?:adminApi|schemaApi|clientApi)\b|\bfetch\s*\(/.test(body))
