@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from audit.models import AuditLog
 from catalog.permissions import InternalSupplierAuthority
-from providers.cloudflare_int01 import CloudflareINT01Denied
+from providers.cloudflare_int01 import CloudflareINT01Denied, CloudflareINT01, FixedCloudflareTransport
 from providers.connection_models import IntegrationConnection, IntegrationCredentialVersion
 from providers.connection_stepup import assert_admin, check_mutation
 from providers.connection_views import VaultMutationThrottle
@@ -26,7 +26,7 @@ from providers.connection_audit import verify_chain
 from providers.extra_registrar_readback import namecheap_price_inventory
 from providers.connection_verification import ProviderReadbackFailed
 from providers.registrar_live_policy import identity, ready, token
-from providers.registrar_names import standard_pricing_candidate
+from providers.registrar_names import standard_pricing_candidate, STANDARD_TLDS
 from providers.resellerclub_live import ResellerClubUnavailable
 from settings_registry.models import Setting, SettingGroup
 from .models import TLDPricing
@@ -174,6 +174,34 @@ def _supplier_costs(row, domains):
     return currencies.pop(), prepared
 
 
+def fresh_publication_quote(actor, connection_id, tld):
+    """Authenticated caller only; obtain current prices, never execute a purchase."""
+    try:
+        row = IntegrationConnection.objects.get(pk=UUID(connection_id), environment="live", state="draft",
+                                                 adapter_key__in=tuple(LIVE_AVAILABILITY_ADAPTERS))
+        if not ready():
+            raise VaultUnavailable()
+        domain = standard_pricing_candidate(tld, row.adapter_key)
+        currency, prepared = _supplier_costs(row, {tld: {"domain":domain, "expected_revision":0}})
+        _, _, costs = prepared[0]
+        terms = [1]
+        if row.adapter_key == "cloudflare-registrar-live":
+            try:
+                supported = CloudflareINT01(row.public_settings["account_id"], FixedCloudflareTransport(pricing_token(row))).supported_registration_terms(tld[1:], live=True)
+                if 1 in supported:
+                    terms = supported
+            except (CloudflareINT01Denied, KeyError, VaultUnavailable):
+                # A one-year quote remains valid; missing schema proves no extra term.
+                pass
+        return {"actor_id":str(actor.pk), "connection_id":str(row.pk), "credential_version":row.current_version,
+                "connection_updated_at":row.updated_at.isoformat(), "tld":tld, "currency":currency,
+                "registration_terms":terms,
+                **{op+"_cost":str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key=="resellerclub"}}
+    except (ValueError, TypeError, AttributeError, CloudflareINT01Denied, IntegrationConnection.DoesNotExist,
+            IntegrationCredentialVersion.DoesNotExist, VaultUnavailable, ResellerClubUnavailable, ProviderReadbackFailed):
+        raise ValidationError("Current supplier prices are unavailable. Check the selected registrar connection.") from None
+
+
 @api_view(["POST"])
 @permission_classes([InternalSupplierAuthority])
 @throttle_classes([VaultMutationThrottle])
@@ -216,9 +244,9 @@ def bulk_tld_import(request):
         if set(data) != base | {"action", "connection_id", "policy_revision"}:
             raise ValidationError("Use the supplier catalogue fields.")
         try:
-            row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft", adapter_key="namecheap")
+            row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft", adapter_key__in=tuple(LIVE_AVAILABILITY_ADAPTERS)+("namecheap",))
         except (ValueError, TypeError, AttributeError, IntegrationConnection.DoesNotExist):
-            raise ValidationError("Choose a live Namecheap connection.") from None
+            raise ValidationError("Choose a supported live registrar connection.") from None
         rule = read_rule("domains")
         if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
             return Response({"detail":"Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
@@ -227,14 +255,33 @@ def bulk_tld_import(request):
         check_mutation(request.user, data["confirm_password"], data["totp_code"])
         snapshot = identity(row)
         try:
-            inventory = namecheap_price_inventory(row.public_settings, pricing_token(row))
+            if row.adapter_key == "namecheap":
+                inventory = namecheap_price_inventory(row.public_settings, pricing_token(row))
+            else:
+                secret = pricing_token(row)
+                credentials = {"api_key" if row.adapter_key=="resellerclub" else "api_token": secret}
+                extensions = ("com","net") if row.adapter_key=="cloudflare-registrar-live" else STANDARD_TLDS
+                saved = set(TLDPricing.objects.filter(tld__in=["."+t for t in extensions]).values_list("tld",flat=True))
+                def read(tld):
+                    if tld in saved:
+                        return tld, None
+                    try:
+                        sample = standard_pricing_candidate(tld, row.adapter_key)
+                        quote = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key](row, credentials, sample)
+                        return tld, quote if quote.get("registrable") is True and quote.get("name")==sample else None
+                    except (CloudflareINT01Denied,ResellerClubUnavailable,VaultUnavailable):
+                        return tld, None
+                with ThreadPoolExecutor(max_workers=5) as executor:
+                    inventory = dict(executor.map(read, ["."+t for t in extensions]))
         except (ProviderReadbackFailed, VaultUnavailable, IntegrationCredentialVersion.DoesNotExist, KeyError):
             raise ValidationError("Supplier inventory could not be retrieved.") from None
         existing = set(TLDPricing.objects.filter(tld__in=inventory).values_list("tld", flat=True))
         priced = []
         currencies = set()
         for tld, quote in inventory.items():
-            if tld in existing:
+            if tld in existing or not isinstance(quote,dict):
+                continue
+            if not isinstance(quote.get("currency"),str) or not quote["currency"].isascii() or not quote["currency"].isalpha() or len(quote["currency"])!=3 or quote["currency"]!=quote["currency"].upper():
                 continue
             try:
                 costs = {op: str(_publication_number(quote[op+"_cost"], "supplier cost")) for op in ("registration","renewal","transfer") if op+"_cost" in quote}

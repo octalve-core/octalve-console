@@ -60,6 +60,20 @@ def _matrix(value):
     return parsed
 
 
+def published_registration_terms(row):
+    """Public retail amounts only, bound to the exact published route revision."""
+    if row is None or row.status != "active":
+        return {}
+    metadata = row.metadata or {}
+    route = metadata.get("published_registrar") or {}
+    cost = metadata.get("published_registrar_cost_v1") or {}
+    saved = metadata.get("published_registration_terms_v1") or {}
+    if not isinstance(saved,dict) or saved.get("revision")!=route.get("revision") or cost.get("revision")!=route.get("revision"):
+        return {}
+    terms = saved.get("prices")
+    return {term: value for term,value in terms.items() if term in TERMS and term!="1" and isinstance(value,str) and MONEY_RE.fullmatch(value) and Decimal(value)>0} if isinstance(terms,dict) else {}
+
+
 def rate_card_draft(row):
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     saved = metadata.get("period_pricing_v1")
@@ -84,6 +98,7 @@ def rate_card_draft(row):
         "supplier_import": metadata.get("supplier_import_v1"),
         "markup_rule": saved.get("markup_rule"),
         "published_supplier_cost": metadata.get("published_registrar_cost_v1") if row.status == "active" else None,
+        "published_registration_terms": published_registration_terms(row),
         "registrar_quote_verified": False,
         "checkout_enabled": False,
     }
@@ -182,7 +197,7 @@ def publish_tld_price_card(request):
     assert_admin(request.user)
     payload = request.data
     required = {"tld", "expected_revision", "confirm_password", "totp_code", "action"}
-    optional = {"supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal", "transfer", "draft_prices"}
+    optional = {"supplier_connection_id", "supplier_currency", "supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal", "transfer", "draft_prices"}
     if not isinstance(payload, dict) or not required <= payload.keys() or payload.keys() - (required | optional):
         raise ValidationError("Supply the publication fields.")
     action = payload["action"]
@@ -191,6 +206,7 @@ def publish_tld_price_card(request):
     if not isinstance(payload["tld"], str) or len(payload["tld"]) > 50 or not TLD_RE.fullmatch(payload["tld"]):
         raise ValidationError("Enter a valid lowercase extension.")
     quote = None
+    authenticated = False
     changes = None
     if "draft_prices" in payload:
         values = payload["draft_prices"]
@@ -211,19 +227,35 @@ def publish_tld_price_card(request):
             "transfer_price": str(transfer), "description": description, "markup_rule": markup, "currency": "NGN"}
     if action == "publish":
         token = payload.get("supplier_quote")
-        if not isinstance(token, str) or len(token) > 2048:
-            raise ValidationError("Check live supplier pricing before publishing.")
-        try:
-            quote = signing.loads(token, salt=TLD_SUPPLIER_QUOTE_SALT, max_age=300)
-        except signing.BadSignature:
-            raise ValidationError("Supplier quote expired. Check live pricing again.") from None
+        if "supplier_connection_id" in payload:
+            # The editor can be reopened or a draft saved at any time. Obtain a
+            # fresh authenticated supplier quote on Save & publish, not from
+            # browser memory. Never hold database locks over supplier I/O.
+            if token is not None or changes is None:
+                raise ValidationError("Use the fixed draft with its selected registrar.")
+            from .commercial_pricing import fresh_publication_quote
+            current = TLDPricing.objects.filter(tld=payload["tld"]).first()
+            if current is None or rate_card_draft(current)["revision"] != payload["expected_revision"]:
+                return Response({"detail":"Price card changed. Refresh before publishing."},status=409)
+            check_mutation(request.user, payload["confirm_password"], payload["totp_code"])
+            authenticated = True
+            quote = fresh_publication_quote(request.user, payload["supplier_connection_id"], payload["tld"])
+            if quote["currency"] != payload.get("supplier_currency"):
+                raise ValidationError("Supplier currency changed. Refresh supplier costs before publishing.")
+        else:
+            if not isinstance(token, str) or len(token) > 2048:
+                raise ValidationError("Check live supplier pricing before publishing.")
+            try:
+                quote = signing.loads(token, salt=TLD_SUPPLIER_QUOTE_SALT, max_age=300)
+            except signing.BadSignature:
+                raise ValidationError("Supplier quote expired. Check live pricing again.") from None
         if quote["actor_id"] != str(request.user.pk) or quote["tld"] != payload["tld"]:
             raise ValidationError("The supplier quote does not match this price card.")
         fx = (Decimal(1) if quote["currency"] == "NGN"
               else _publication_number(payload.get("ngn_per_supplier_unit"), "exchange rate"))
         retail = {}
         operations = ["registration", "renewal"]
-        if "transfer" in payload or (changes is not None and "transfer_cost" in quote):
+        if "transfer" in payload or (changes is not None and "transfer_cost" in quote and Decimal(changes["transfer_price"]) > 0):
             if "transfer_cost" not in quote:
                 raise ValidationError("The supplier did not quote a transfer cost.")
             operations.append("transfer")
@@ -261,25 +293,40 @@ def publish_tld_price_card(request):
             pk=quote["connection_id"], updated_at=quote["connection_updated_at"],
         ).exists():
             raise ValidationError("Registrar connection changed. Check supplier pricing again.")
-        check_mutation(request.user, payload["confirm_password"], payload["totp_code"])
+        if not authenticated:
+            check_mutation(request.user, payload["confirm_password"], payload["totp_code"])
         if changes is not None:
             draft.update(changes)
             row.description = changes["description"]
         draft["revision"] = payload["expected_revision"] + 1
         metadata["period_pricing_v1"] = draft
         if quote:
+            # A generated retail estimate is not supplier evidence. Publish only
+            # explicitly supported live registration terms above current cost.
+            supported = quote.get("registration_terms", [])
+            term_prices = {}
+            if changes is not None and isinstance(supported,list):
+                for term in TERMS[1:]:
+                    value = changes["registration"].get(term)
+                    if int(term) in supported and value is not None:
+                        floor = (Decimal(quote["registration_cost"]) + (int(term)-1)*Decimal(quote["renewal_cost"])) * fx
+                        if Decimal(value)>=floor:
+                            term_prices[term]=value
+            metadata["published_registration_terms_v1"] = {"revision":draft["revision"],"prices":term_prices}
             metadata["published_registrar"] = {
                 "connection_id": quote["connection_id"], "credential_version": quote["credential_version"],
                 "revision": draft["revision"],
             }
             metadata["published_registrar_cost_v1"]={"revision":draft["revision"],"currency":quote["currency"],
                 "registration_cost":quote["registration_cost"],"renewal_cost":quote["renewal_cost"],"ngn_per_unit":str(fx)}
-            if "transfer_cost" in quote:
+            if "transfer_cost" in quote and (changes is None or "transfer" in retail):
                 transfer=retail["transfer"] if "transfer" in retail else _money(draft.get("transfer_price"))
                 if transfer<Decimal(quote["transfer_cost"])*fx:
                     raise ValidationError("Transfer price cannot be lower than supplier cost.")
                 metadata["published_registrar_cost_v1"]["transfer_cost"]=quote["transfer_cost"]
                 row.transfer_price=transfer
+            elif changes is not None:
+                row.transfer_price=Decimal("0.00")
             if changes is not None:
                 draft["registration"]["1"] = str(retail["registration"])
                 draft["renewal"]["1"] = str(retail["renewal"])
@@ -289,6 +336,7 @@ def publish_tld_price_card(request):
         else:
             metadata.pop("published_registrar", None)
             metadata.pop("published_registrar_cost_v1",None)
+            metadata.pop("published_registration_terms_v1",None)
             row.status = "inactive"
         row.metadata = metadata
         row.save()

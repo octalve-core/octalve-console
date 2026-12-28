@@ -33,15 +33,15 @@ def workflow_proof(data,domain,path):
     return {"domain_name":domain,"state":state,"completed":data["completed"]}
 
 @sensitive_variables("token","contact")
-def request(account,token,domain,operation,contact=None):
+def request(account,token,domain,operation,contact=None,*,years=1):
     account=require_id(account)
     domain=require_domain(domain)
     path=f"/accounts/{account}/registrar/registrations"
     if operation=="create":
         method="POST"
-        if not isinstance(contact,dict) or set(contact)!={"email","phone","postal_info"}:
+        if type(years) is not int or years not in (1,2,3,5,10) or not isinstance(contact,dict) or set(contact)!={"email","phone","postal_info"}:
             raise CloudflareINT01Denied()
-        body={"domain_name":domain,"years":1,"auto_renew":False,"privacy_mode":"redaction","contacts":{"registrant":contact}}
+        body={"domain_name":domain,"years":years,"auto_renew":False,"privacy_mode":"redaction","contacts":{"registrant":contact}}
     elif operation=="status":
         method="GET"
         path+="/"+domain+"/registration-status"
