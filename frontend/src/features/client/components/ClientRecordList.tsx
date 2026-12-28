@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { CreditCard, Globe2, Headphones, PackageCheck, ShoppingCart } from "lucide-react";
 import { CloudRecordDirectory, type CloudRecord } from "@/components/data/CloudRecordDirectory";
-import type { ClientRecord, ClientResourceKey } from "../data/client-demo-data";
+import type { ClientRecord, ClientResourceKey } from "../data/client-record-types";
 
 type Props = { records: ClientRecord[]; resource: ClientResourceKey; emptyTitle: string; emptyDescription: string };
 const icons = { services: PackageCheck, domains: Globe2, invoices: CreditCard, orders: ShoppingCart, support: Headphones };

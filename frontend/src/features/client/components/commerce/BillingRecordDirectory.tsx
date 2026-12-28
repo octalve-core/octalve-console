@@ -3,7 +3,7 @@ import {useMemo} from "react";
 import {CreditCard,Download,ShoppingCart,ReceiptText,FileText} from "lucide-react";
 import {RecordDirectory} from "@/components/design-system/record-directory/RecordDirectory";
 import type {DirectoryColumn,DirectoryRow} from "@/components/design-system/record-directory/types";
-import type {ClientRecord} from "../../data/client-demo-data";
+import type {ClientRecord} from "../../data/client-record-types";
 import {invoiceDownloadHref,invoiceHref} from "./invoice-links";
 import {serviceDate} from "../../utils/service-contract";
 export type BillingResource="orders"|"invoices";

@@ -1,5 +1,5 @@
 import {publicResourceId} from "../../../lib/commerce/resource-id.ts";
-import type { ClientRecord, ClientResourceKey } from "../data/client-demo-data";
+import type { ClientRecord, ClientResourceKey } from "../data/client-record-types";
 import {displayMoney} from "../../../lib/i18n/formatters.ts";
 import {normalizeServiceSnapshot} from "./service-contract.ts";
 import {invoicePaymentHref} from "../components/commerce/invoice-links.ts";

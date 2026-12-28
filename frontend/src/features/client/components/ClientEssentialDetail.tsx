@@ -4,7 +4,7 @@ import {Panel} from "@/components/design-system/Panel";
 import {ActionLink} from "@/components/design-system/ActionLink";
 import {StatusBadge,type StatusTone} from "@/components/design-system/StatusBadge";
 import {formatStatus,getStatusTone} from "@/lib/constants/status";
-import type {ClientRecord} from "../data/client-demo-data";
+import type {ClientRecord} from "../data/client-record-types";
 import type {ClientEssentialResource} from "./ClientEssentialRecords";
 type DetailAction={label:string;href:string;variant:"primary"|"outline"};
 function tone(status:string):StatusTone{

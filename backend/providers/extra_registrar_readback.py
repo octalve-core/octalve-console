@@ -1,0 +1,123 @@
+"""Read-only supplier account verification. Never creates or changes a domain."""
+from decimal import Decimal, InvalidOperation
+import hashlib
+import ipaddress
+import re
+
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
+from xml.etree.ElementTree import ParseError
+import requests
+from django.views.decorators.debug import sensitive_variables
+from .connection_verification import ProviderReadbackFailed
+
+MAX_BYTES = 65536
+NAMECHEAP = {
+    "live": "https://api.namecheap.com/xml.response",
+    "test": "https://api.sandbox.namecheap.com/xml.response",
+}
+OPENSRS = {
+    "live": "https://rr-n1-tor.opensrs.net:55443/",
+    "test": "https://horizon.opensrs.net:55443/",
+}
+BALANCE_COMMAND = b'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE OPS_envelope SYSTEM "ops.dtd">
+<OPS_envelope><header><version>0.9</version></header><body><data_block><dt_assoc>
+<item key="protocol">XCP</item><item key="action">GET_BALANCE</item>
+<item key="object">BALANCE</item><item key="registrant_ip"/>
+</dt_assoc></data_block></body></OPS_envelope>'''
+
+
+def _amount(value):
+    if not isinstance(value, str) or not re.fullmatch(r"-?\d{1,16}(?:\.\d{1,8})?", value):
+        raise ProviderReadbackFailed()
+    return Decimal(value)
+
+
+def _xml(response):
+    if response.status_code != 200:
+        raise ProviderReadbackFailed()
+    length = response.headers.get("Content-Length", "")
+    if length and (not str(length).isdigit() or int(length) > MAX_BYTES):
+        raise ProviderReadbackFailed()
+    body = bytearray()
+    for chunk in response.iter_content(chunk_size=4096):
+        body.extend(chunk)
+        if len(body) > MAX_BYTES:
+            raise ProviderReadbackFailed()
+    return ElementTree.fromstring(body, forbid_entities=True, forbid_external=True)
+
+
+def _namecheap(root):
+    # Namecheap may return its API namespace or an unqualified envelope.
+    ns = "{http://api.namecheap.com/xml.response}" if root.tag.startswith("{") else ""
+    if root.tag != ns + "ApiResponse" or root.get("Status") != "OK":
+        raise ProviderReadbackFailed()
+    command = root.find(ns + "CommandResponse")
+    if command is None or command.get("Type") != "namecheap.users.getBalances":
+        raise ProviderReadbackFailed()
+    balance = command.find(ns + "UserGetBalancesResult")
+    if balance is None or not re.fullmatch(r"[A-Z]{3}", balance.get("Currency", "")):
+        raise ProviderReadbackFailed()
+    return _amount(balance.get("AvailableBalance")) > 0
+
+
+def _items(node):
+    if node is None:
+        raise ProviderReadbackFailed()
+    result = {}
+    for item in node.findall("item"):
+        key = item.get("key")
+        if not key or key in result:
+            raise ProviderReadbackFailed()
+        result[key] = item
+    return result
+
+
+def _opensrs(root):
+    if root.tag != "OPS_envelope":
+        raise ProviderReadbackFailed()
+    items = _items(root.find("./body/data_block/dt_assoc"))
+    if (items["is_success"].text != "1" or items["response_code"].text != "200"
+            or (items["object"].text or "").lower() != "balance"):
+        raise ProviderReadbackFailed()
+    attributes = _items(items["attributes"].find("dt_assoc"))
+    return _amount(attributes["balance"].text) > _amount(attributes["hold_balance"].text)
+
+
+@sensitive_variables("secret", "session", "response", "root", "headers", "params", "signature")
+def verify_registrar_access(adapter, public, secret, environment, *, session_factory=None):
+    if environment not in NAMECHEAP or not isinstance(secret, str) or not 12 <= len(secret) <= 4096:
+        raise ProviderReadbackFailed()
+    session = (session_factory or requests.Session)()
+    session.trust_env = False
+    session.headers.clear()
+    options = dict(timeout=(3, 8), verify=True, allow_redirects=False, stream=True)
+    try:
+        if adapter == "namecheap":
+            user = public["api_username"]
+            ip = ipaddress.IPv4Address(public["client_ip"])
+            if not ip.is_global or not re.fullmatch(r"[A-Za-z0-9_.-]{1,20}", user):
+                raise ProviderReadbackFailed()
+            params = {"ApiUser": user, "UserName": user, "ApiKey": secret,
+                      "ClientIp": str(ip), "Command": "namecheap.users.getBalances"}
+            with session.get(NAMECHEAP[environment], params=params, **options) as response:
+                funded = _namecheap(_xml(response))
+        elif adapter == "opensrs":
+            user = public["reseller_username"]
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", user):
+                raise ProviderReadbackFailed()
+            # OpenSRS mandates this legacy wire signature; vault encryption is unchanged.
+            key = secret.encode("utf-8")
+            signature = hashlib.md5(hashlib.md5(BALANCE_COMMAND + key).hexdigest().encode() + key).hexdigest()
+            headers = {"Content-Type": "text/xml", "X-Username": user, "X-Signature": signature}
+            with session.post(OPENSRS[environment], data=BALANCE_COMMAND, headers=headers, **options) as response:
+                funded = _opensrs(_xml(response))
+        else:
+            raise ProviderReadbackFailed()
+        return {"authenticated": True, "read_only": True, "positive_available_balance": funded,
+                "registration_enabled": False}
+    except (requests.RequestException, ValueError, TypeError, KeyError, InvalidOperation, DefusedXmlException, ParseError):
+        raise ProviderReadbackFailed() from None
+    finally:
+        session.close()

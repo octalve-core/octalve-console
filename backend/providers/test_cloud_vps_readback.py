@@ -67,3 +67,42 @@ class CloudVpsReadbackTests(SimpleTestCase):
             with self.assertRaises(ProviderReadbackFailed):
                 verify_cloud_access(adapter, token, session_factory=factory)
         factory.assert_not_called()
+
+
+class ExtraRegistrarReadbackTests(SimpleTestCase):
+    def session(self, method, raw, status=200):
+        session = MagicMock()
+        response = getattr(session, method).return_value.__enter__.return_value
+        response.status_code = status
+        response.headers = {}
+        response.iter_content.return_value = [raw]
+        return session
+
+    def test_namecheap_account_readback(self):
+        from providers.extra_registrar_readback import verify_registrar_access
+        session = self.session("get", b'<ApiResponse Status="OK"><CommandResponse Type="namecheap.users.getBalances"><UserGetBalancesResult Currency="USD" AvailableBalance="12.50"/></CommandResponse></ApiResponse>')
+        proof = verify_registrar_access("namecheap", {"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", "live", session_factory=lambda: session)
+        self.assertEqual(proof, {"authenticated": True, "read_only": True, "positive_available_balance": True, "registration_enabled": False})
+        self.assertEqual(session.get.call_args.args[0], "https://api.namecheap.com/xml.response")
+        self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
+        self.assertEqual(session.get.call_args.kwargs["params"]["Command"], "namecheap.users.getBalances")
+        session.close.assert_called_once()
+
+    def test_opensrs_signed_balance_readback(self):
+        from providers.extra_registrar_readback import verify_registrar_access
+        raw = b'<OPS_envelope><body><data_block><dt_assoc><item key="object">BALANCE</item><item key="is_success">1</item><item key="response_code">200</item><item key="attributes"><dt_assoc><item key="balance">10</item><item key="hold_balance">10</item></dt_assoc></item></dt_assoc></data_block></body></OPS_envelope>'
+        session = self.session("post", raw)
+        proof = verify_registrar_access("opensrs", {"reseller_username": "merchant"}, "fixture-token-1234", "test", session_factory=lambda: session)
+        self.assertFalse(proof["positive_available_balance"])
+        self.assertFalse(proof["registration_enabled"])
+        self.assertEqual(session.post.call_args.args[0], "https://horizon.opensrs.net:55443/")
+        self.assertRegex(session.post.call_args.kwargs["headers"]["X-Signature"], r"^[a-f0-9]{32}$")
+        session.close.assert_called_once()
+
+    def test_xml_entities_and_redirects_refused(self):
+        from providers.extra_registrar_readback import verify_registrar_access
+        for raw, status in ((b'<!DOCTYPE x [<!ENTITY y "secret">]><x>&y;</x>', 200), (b"", 302), (b"x" * 65537, 200)):
+            session = self.session("get", raw, status)
+            with self.assertRaises(ProviderReadbackFailed):
+                verify_registrar_access("namecheap", {"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", "live", session_factory=lambda: session)
+            session.close.assert_called_once()

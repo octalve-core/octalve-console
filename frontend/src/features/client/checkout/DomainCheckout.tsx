@@ -1,20 +1,19 @@
 "use client";
 import {useEffect,useState} from "react";
+import Link from "next/link";
 import {DashboardShell} from "@/components/layout/DashboardShell";
-import {DomainSandboxPurchase} from "../components/DomainSandboxPurchase";
 import {LiveDomainRegistration,liveRegistrationReadiness} from "./LiveDomainRegistration";
 
-export function DomainCheckout({domain,invoiceId}:{domain?:string;invoiceId?:number}){
- const [mode,setMode]=useState<"checking"|"live"|"test"|"unavailable">("checking");
+export function DomainCheckout({domain}:{domain:string}){
+ const [mode,setMode]=useState<"checking"|"live"|"unavailable">("checking");
  const [existing,setExisting]=useState<string>();
  useEffect(()=>{
   let current=true;
-  if(!domain||invoiceId){setMode("test");return;}
-  setMode("checking");
-  void liveRegistrationReadiness(domain).then(result=>{if(current){setExisting(result.invoice_public_id);setMode(result.available?"live":"test");}}).catch(()=>{if(current)setMode("unavailable");});
+  setMode("checking");setExisting(undefined);
+  void liveRegistrationReadiness(domain).then(result=>{if(current){setExisting(result.invoice_public_id);setMode(result.available?"live":"unavailable");}}).catch(()=>{if(current)setMode("unavailable");});
   return()=>{current=false;};
- },[domain,invoiceId]);
+ },[domain]);
  return <DashboardShell role="client" title="Checkout" description="Review your domain order.">
-  {mode==="checking"?<p role="status">Checking registration options…</p>:mode==="unavailable"?<p role="alert">Registration options could not be confirmed. Refresh before continuing.</p>:mode==="live"&&domain?<LiveDomainRegistration key={domain} domain={domain} existingInvoice={existing}/>:<DomainSandboxPurchase key={invoiceId??domain??"existing-test-order"} domain={domain} invoiceId={invoiceId} checkoutPage/>}
+  {mode==="checking"?<p role="status">Checking registration options…</p>:mode==="live"?<LiveDomainRegistration key={domain} domain={domain} existingInvoice={existing}/>:<div className="space-y-3 rounded-xl border p-5"><p role="alert">Registration is currently unavailable for this domain. No order or payment has been created.</p><Link href="/client/domains/register" className="text-console-primary underline">Search another domain</Link></div>}
  </DashboardShell>;
 }

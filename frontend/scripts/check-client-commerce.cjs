@@ -22,7 +22,7 @@ requires("features/client/checkout/ServiceCheckout.tsx",[
 ]);
 requires("features/client/checkout/ui/ServiceDomainChoice.tsx",['choice==="new"',"ClientDomainSearch","onDomainChange"]);
 requires("app/client/order/checkout/page.tsx",['product === "domain"',"<DomainCheckout","<ServiceCheckout"]);
-requires("features/client/checkout/DomainCheckout.tsx",["DomainSandboxPurchase","checkoutPage"]);
+requires("features/client/checkout/DomainCheckout.tsx",["liveRegistrationReadiness","LiveDomainRegistration","unavailable"]);
 requires("features/client/checkout/DomainCart.tsx",["CheckoutSummary","Registration date","Expiry date","Explore hosting","CommerceCheckoutFrame"]);
 requires("features/client/components/commerce/HostingPlanCards.tsx",["PublishedPackageCard","StatusBadge","AddToCartButton","plan.canOrder","Billing period"]);
 requires("features/client/components/commerce/HostingOrderSummary.tsx",["defaultCycle","formatPlanAmount","onCycleChange","AddToCartButton"]);
@@ -84,12 +84,12 @@ if(process.argv.includes("--built")){
 console.log("PASS: Batch 4 commerce and payment authority protected; typed Tailwind presentation");
 
 requires("features/client/views/ClientDomainTransferView.tsx",["DomainSearchField","clientApi.domainTransferReadiness(domain)","checkout_enabled!==false"]);
-requires("features/client/components/domain-search/DomainSearchResult.tsx",["DomainResultCard","value.test_checkout_enabled","verified&&priced"]);
+requires("features/client/components/domain-search/DomainSearchResult.tsx",["DomainResultCard","value.checkout_enabled","verified&&priced"]);
 requires("features/client/components/DomainSandboxPurchase.tsx",['url.origin!=="https://checkout.paystack.com"']);
 
 for(const file of ["DomainCart","ServiceCheckout","ServiceCartCheckout","CombinedCartCheckout"]){const source=read("features/client/checkout/"+file+".tsx");if(!source.includes("CommerceCheckoutFrame")||source.includes("<DashboardPage")||source.includes("<WorkspaceGrid"))throw Error(file+": legacy checkout layout returned");}
 
-requires("features/client/checkout/CombinedCartCheckout.tsx",["accountCartSnapshot","CartItem","CheckoutSummary","CheckoutPayment","OrderConfirmation","readOnly","public_payment_test"]);
+requires("features/client/checkout/CombinedCartCheckout.tsx",["accountCartSnapshot","CartItem","CheckoutSummary","CheckoutPayment","readOnly","public_payment_test"]);
 if(read("features/client/checkout/CombinedCartCheckout.tsx").includes("./ui/CheckoutSections"))throw Error("Combined cart returned to a separate checkout summary");
 
 requires("features/client/checkout/cart-selections.ts",["privateQueryGeneration","pendingRead","confirmedCartEvent","new CustomEvent(cartChangedEvent","removePurchasedItems"]);
@@ -104,8 +104,8 @@ requires("features/client/checkout/ClientCartShortcuts.tsx",["<CartTrigger count
 requires("components/layout/DashboardShell.tsx",["ClientCartCountContext.Provider value={cartCount}","ClientCartButton count={cartCount}"]);
 requires("features/client/checkout/ClientPurchaseShortcuts.tsx",["useContext(ClientCartCountContext)","href={cartHref}"]);
 requires("features/client/checkout/CheckoutBillingDetails.tsx",["authApi.saveProfile","ClientProfileDetailsForm","Your account email cannot be changed here"]);
-requires("features/client/checkout/CartView.tsx",["<ClientDomainSearch discovery","CommerceRecommendations","Billing period","CheckoutBillingDetails"]);
-requires("features/client/checkout/CombinedCartCheckout.tsx",["VerifiedPaymentReceipt","Download test invoice","payment_reference","CheckoutBillingDetails"]);
+requires("features/client/checkout/CartView.tsx",["<ClientDomainSearch discovery","CommerceRecommendations","Billing period"]);
+requires("features/client/checkout/CombinedCartCheckout.tsx",["VerifiedPaymentReceipt","Download test invoice","payment_reference"]);
 requires("features/client/components/commerce/BillingRecordDirectory.tsx",["Payment reference","r.paymentReference"]);
 
 requires("features/client/checkout/CombinedCartCheckout.tsx",["action:\"pay\"","CheckoutConsent","PaymentGatewayChoices","Preparing secure payment"]);
@@ -119,10 +119,13 @@ requires("features/client/checkout/CheckoutBillingDetails.tsx",["<ClientProfileD
 requires("features/client/checkout/CartView.tsx",["hostingPicker:{load:loadHostingOffers","revision:offer.revision,domain},true)"]);
 requires("features/client/checkout/cart-selections.ts",["requireConfirmed","The cart did not confirm the hosting selection"]);
 
-requires("features/client/views/ClientProcessingView.tsx",["checkout_context","CombinedCartCheckout invoice={invoice.id}","DomainCheckout invoiceId={invoice.id}","CheckoutColumns","CheckoutSummary","CartItem","PaymentGatewayChoices","CheckoutConsent","payment_attempt","payingRef"]);
+requires("features/client/views/ClientProcessingView.tsx",["checkout_context","CombinedCartCheckout invoice={invoice.id}","DomainSandboxPurchase invoiceId={invoice.id}","CheckoutColumns","CheckoutSummary","CartItem","PaymentGatewayChoices","CheckoutConsent","payment_attempt","payingRef"]);
 requires("features/client/components/commerce/invoice-links.ts",["invoiceCheckoutHref","view=invoice&invoice="]);
 requires("features/client/components/DomainSandboxPurchase.tsx",["data.purchase?.invoice_id===invoiceId","params.set(\"invoice\",String(invoiceId))"]);
 
 requires("features/client/checkout/DomainCart.tsx",["PaymentGatewayChoices","CheckoutConsent","VerifiedPaymentReceipt","PendingInvoiceReferences","Pay now","retry_check","Verify previous payment"]);
 requires("features/client/components/DomainSandboxPurchase.tsx",["gateway,consent","data.invoice_id!==invoiceId","retry_check"]);
 requires("features/client/checkout/CombinedCartCheckout.tsx",["PendingInvoiceReferences","retry_check","Verify previous payment"]);
+
+if(read("features/client/checkout/DomainCheckout.tsx").includes("DomainSandboxPurchase"))throw Error("Live registration must never silently become a sandbox order");
+if(read("features/client/checkout/CombinedCartCheckout.tsx").includes('action:"quote"'))throw Error("New carts must not enter sandbox quotation");

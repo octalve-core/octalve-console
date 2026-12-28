@@ -1,6 +1,5 @@
 "use client";
 
-import {SandboxDomainWorkspace} from "../components/SandboxDomainWorkspace";
 import { useEffect, useRef, useState } from "react";
 import { Plus, RefreshCcw } from "lucide-react";
 import { ActionButton } from "@/components/design-system/ActionButton";
@@ -13,7 +12,7 @@ import { useAutoSync } from "@/lib/hooks/useAutoSync";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { clientResourceConfig } from "../data/client-resource-config";
-import type { ClientRecord, ClientResourceKey } from "../data/client-demo-data";
+import type { ClientRecord, ClientResourceKey } from "../data/client-record-types";
 import { normalizeClientRecord, unwrapClientList } from "../utils/client-record-normalizer";
 import { ClientRecordList } from "../components/ClientRecordList";
 
@@ -79,7 +78,6 @@ export function ClientResourceListView({ resource }: ClientResourceListViewProps
     onClick={()=>{void loadRecords(false);}}>Try again</ActionButton>;
   const recovery=issue?.signIn?<ActionLink href="/login" size="sm" variant="outline">Sign in</ActionLink>:retry;
   const body=<div className="space-y-5">
-    {resource==="domains"?<SandboxDomainWorkspace/>:null}
 
     {isLoading?<LoadingState title={`Loading your ${config.title.toLowerCase()}`} description="Checking your latest account records."/>:
      error&&(!records.length||issue?.signIn)?<ErrorState title={issue?.title} description={issue?.description??error} action={recovery}/>:

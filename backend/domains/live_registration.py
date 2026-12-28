@@ -366,6 +366,31 @@ def run_due_confirmed():
                 locked.save(update_fields=["metadata","updated_at"])
     return result
 
+def published_checkout_ready(name, price):
+    """Configuration eligibility shared by public lookup and authenticated checkout.
+
+    The actual quote still repeats supplier availability and cost verification.
+    """
+    try:
+        if not enabled() or price is None or price.status != "active":
+            return False
+        name = require_domain(name)
+        if name.count(".") != 1:
+            return False
+        gateway = PaymentGateway.objects.filter(code="paystack", status="active", test_mode=False).first()
+        route = price.metadata.get("published_registrar")
+        cost = price.metadata.get("published_registrar_cost_v1")
+        if (not gateway or not resolve_live_key(gateway) or not isinstance(route, dict) or not isinstance(cost, dict)
+                or route.get("revision") != cost.get("revision") or price.register_price <= 0):
+            return False
+        row, _ = load(route)
+        require_domain(name, row.adapter_key)
+        return not (price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec)
+    except (ResellerClubUnavailable, CloudflareINT01Denied, VaultUnavailable, DatabaseError, KeyError, TypeError, ValueError,
+            IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist):
+        return False
+
+
 def checkout_readiness(user,name):
     """Local configuration check, not an availability or price promise."""
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at:
@@ -379,19 +404,9 @@ def checkout_readiness(user,name):
             invoice=Invoice.objects.filter(order_id=existing.order_item.order_id,client_id=user.pk).first()
             if invoice:
                 return {"available":True,"invoice_public_id":str(invoice.public_id)}
-        gateway=PaymentGateway.objects.filter(code="paystack",status="active",test_mode=False).first()
-        price=TLDPricing.objects.get(tld="."+name.rsplit(".",1)[1],status="active")
-        route=price.metadata.get("published_registrar")
-        cost=price.metadata.get("published_registrar_cost_v1")
-        if (not gateway or not resolve_live_key(gateway) or not isinstance(route,dict) or not isinstance(cost,dict)
-            or route.get("revision")!=cost.get("revision") or price.register_price<=0):
-            return {"available":False}
-        row,_=load(route)
-        require_domain(name,row.adapter_key)
-        if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec: return {"available":False}
-        return {"available":True}
-    except (ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DatabaseError,KeyError,TypeError,ValueError,TLDPricing.DoesNotExist,
-        IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):
+        price=TLDPricing.objects.filter(tld="."+name.rsplit(".",1)[1],status="active").first()
+        return {"available":published_checkout_ready(name, price)}
+    except (DatabaseError, KeyError, TypeError, ValueError):
         return {"available":False}
 
 @api_view(["GET","POST"])

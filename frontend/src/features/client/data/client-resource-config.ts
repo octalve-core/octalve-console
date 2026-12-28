@@ -1,5 +1,5 @@
 import { clientApi } from "@/lib/api/endpoints";
-import { clientDemo, type ClientRecord, type ClientResourceKey } from "./client-demo-data";
+import { type ClientResourceKey } from "./client-record-types";
 
 export type ClientResourceConfig = {
   key: ClientResourceKey;
@@ -11,7 +11,6 @@ export type ClientResourceConfig = {
   searchPlaceholder: string;
   emptyTitle: string;
   emptyDescription: string;
-  fallback: ClientRecord[];
   loader: () => Promise<unknown>;
 };
 
@@ -26,7 +25,6 @@ export const clientResourceConfig: Record<ClientResourceKey, ClientResourceConfi
     searchPlaceholder: "Search services by domain, package, or status...",
     emptyTitle: "No services found",
     emptyDescription: "Your hosting services will appear here after they are set up.",
-    fallback: clientDemo.services,
     loader: () => clientApi.services(),
   },
   domains: {
@@ -39,7 +37,6 @@ export const clientResourceConfig: Record<ClientResourceKey, ClientResourceConfi
     searchPlaceholder: "Search domains...",
     emptyTitle: "No domains found",
     emptyDescription: "Your registered domains will appear here.",
-    fallback: clientDemo.domains,
     loader: () => clientApi.domains(),
   },
   invoices: {
@@ -50,7 +47,6 @@ export const clientResourceConfig: Record<ClientResourceKey, ClientResourceConfi
     searchPlaceholder: "Search invoices...",
     emptyTitle: "No invoices found",
     emptyDescription: "Your invoices will appear here after an order or renewal.",
-    fallback: clientDemo.invoices,
     loader: () => clientApi.invoices(),
   },
   orders: {
@@ -63,7 +59,6 @@ export const clientResourceConfig: Record<ClientResourceKey, ClientResourceConfi
     searchPlaceholder: "Search orders...",
     emptyTitle: "No orders found",
     emptyDescription: "Your orders will appear here after checkout.",
-    fallback: clientDemo.orders,
     loader: () => clientApi.orders(),
   },
   support: {
@@ -76,7 +71,6 @@ export const clientResourceConfig: Record<ClientResourceKey, ClientResourceConfi
     searchPlaceholder: "Search tickets...",
     emptyTitle: "No tickets found",
     emptyDescription: "Your support tickets will appear here.",
-    fallback: clientDemo.support,
     loader: () => clientApi.tickets(),
   },
 };

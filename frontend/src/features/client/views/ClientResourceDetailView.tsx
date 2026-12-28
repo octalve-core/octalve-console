@@ -25,7 +25,7 @@ import {ClientEssentialDetail} from "../components/ClientEssentialDetail";
 import {BillingRecordDetail} from "../components/commerce/BillingRecordDetail";
 import { formatStatus, getStatusTone } from "@/lib/constants/status";
 import { clientResourceConfig } from "../data/client-resource-config";
-import type { ClientRecord, ClientResourceKey } from "../data/client-demo-data";
+import type { ClientRecord, ClientResourceKey } from "../data/client-record-types";
 import { normalizeClientRecord, unwrapClientList } from "../utils/client-record-normalizer";
 import {clientApi} from "@/lib/api/endpoints";
 

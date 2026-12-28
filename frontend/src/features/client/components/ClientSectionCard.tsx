@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import type { ClientRecord } from "../data/client-demo-data";
+import type { ClientRecord } from "../data/client-record-types";
 
 type ClientSectionCardProps = {
   title: string;
