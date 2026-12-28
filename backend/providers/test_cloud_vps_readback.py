@@ -118,3 +118,14 @@ class ExtraRegistrarReadbackTests(SimpleTestCase):
         self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
         with self.assertRaises(ProviderReadbackFailed):
             namecheap_price_inventory({"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", ".net", session_factory=lambda: self.session("get", raw))
+
+    def test_namecheap_native_catalogue_reads_125_extensions_in_one_request(self):
+        from providers.extra_registrar_readback import namecheap_price_inventory
+        products="".join(f'<Product Name="fixture{i}"><Price Duration="1" DurationType="YEAR" Price="10.00" Currency="USD"/></Product>' for i in range(125))
+        raw=('<ApiResponse Status="OK"><CommandResponse Type="namecheap.users.getPricing"><UserGetPricingResult><ProductType Name="DOMAIN"><ProductCategory Name="REGISTER">'+products+'</ProductCategory><ProductCategory Name="RENEW">'+products+'</ProductCategory></ProductType></UserGetPricingResult></CommandResponse></ApiResponse>').encode()
+        session=self.session("get",raw)
+        result=namecheap_price_inventory({"api_username":"merchant","client_ip":"8.8.8.8"},"fixture-token-1234",session_factory=lambda:session)
+        self.assertEqual(len(result),125)
+        self.assertEqual(result[".fixture124"]["renewal_cost"],"10.00")
+        self.assertNotIn("ProductName",session.get.call_args.kwargs["params"])
+        session.get.assert_called_once()
