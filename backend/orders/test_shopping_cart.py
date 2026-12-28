@@ -238,9 +238,30 @@ class ShoppingCartTests(TestCase):
         self.assertIn("up to 5 domains", result.data["checkout_issue"])
         cleaned = self.console.delete(self.account, {"ids": ["domain:test-0.com", "domain:test-1.com"]}, format="json")
         self.assertEqual(cleaned.status_code, 200)
-        self.assertIsNone(cleaned.data["checkout_issue"])
+        self.assertIn("checkout is temporarily unavailable", cleaned.data["checkout_issue"])
         self.assertEqual(len(cleaned.data["lines"]), 4)
         self.assertEqual(cleaned.data["subtotal"], "48000.00")
+        with patch("domains.live_registration.checkout_readiness", return_value={"available": True}):
+            ready = self.console.get(self.account)
+        self.assertIsNone(ready.data["checkout_issue"])
+
+    def test_existing_cart_reads_current_published_price_without_readding(self):
+        self.assertEqual(self.add().status_code, 200)
+        TLDPricing.objects.filter(tld=".com").update(register_price="18430.50", renewal_price="19000.00")
+        with patch("orders.shopping_cart.public_availability") as availability:
+            guest = self.public.get(self.guest, HTTP_ORIGIN=STOREFRONT)
+            self.assertEqual(guest.data["subtotal"], "18430.50")
+            self.assertEqual(guest.data["lines"][0]["renewal"], "19000.00")
+            availability.assert_not_called()
+        self.console.force_authenticate(user=self.owner)
+        grant = self.console.post(self.grant, {}, format="json").data["grant"]
+        with patch("orders.shopping_cart.public_availability",return_value="available"):
+            claimed = self.public.post(self.claim, {"grant":grant}, format="json", HTTP_ORIGIN=CONSOLE)
+        self.assertEqual(claimed.status_code, 200)
+        account = self.console.get(self.account)
+        self.assertEqual(account.data["subtotal"], "18430.50")
+        self.assertIn("checkout is temporarily unavailable", account.data["checkout_issue"])
+
 
 
     def test_empty_snapshot_reports_zero_ngn_without_inventing_nonempty_price(self):

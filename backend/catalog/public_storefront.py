@@ -97,7 +97,7 @@ class PublicDomainPrices(APIView):
                                    "renewal_price": str(item.renewal_price),
                                    "transfer_price": str(item.transfer_price) if (not isinstance(item.metadata, dict) or not item.metadata.get("published_registrar") or (isinstance(item.metadata.get("published_registrar_cost_v1"), dict) and item.metadata["published_registrar_cost_v1"].get("transfer_cost"))) else None, **({"registration_terms":terms} if (terms:=published_registration_terms(item)) else {})}
                                   for item in items if item.register_price > 0]},
-                        headers={"Cache-Control": "public, max-age=60"})
+                        headers={"Cache-Control": "no-store"})
 
 
 class PublicDomainLookupThrottle(AnonRateThrottle):

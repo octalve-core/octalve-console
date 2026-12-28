@@ -117,7 +117,7 @@ requires("features/client/checkout/ClientPurchaseShortcuts.tsx",["useContext(Cli
 requires("features/client/checkout/CheckoutBillingDetails.tsx",["<ClientProfileDetailsForm embedded"]);
 
 requires("features/client/checkout/CartView.tsx",["hostingPicker:{load:loadHostingOffers","revision:offer.revision,domain},true)"]);
-requires("features/client/checkout/cart-selections.ts",["requireConfirmed","The cart did not confirm the hosting selection"]);
+requires("features/client/checkout/cart-selections.ts",["requireConfirmed","The cart did not confirm the selection"]);
 
 requires("features/client/views/ClientProcessingView.tsx",["checkout_context","CombinedCartCheckout invoice={invoice.id}","DomainSandboxPurchase invoiceId={invoice.id}","CheckoutColumns","CheckoutSummary","CartItem","PaymentGatewayChoices","CheckoutConsent","payment_attempt","payingRef"]);
 requires("features/client/components/commerce/invoice-links.ts",["invoiceCheckoutHref","view=invoice&invoice="]);

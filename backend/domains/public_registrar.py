@@ -7,6 +7,7 @@ from django.db import DatabaseError
 
 from providers.cloudflare_int01 import CloudflareINT01, CloudflareINT01Denied, FixedCloudflareTransport
 from providers.connection_audit import verify_chain
+from providers.resellerclub_sandbox import ResellerClubUnavailable
 from providers.connection_models import IntegrationConnection, IntegrationCredentialVersion
 from providers.connection_vault import VaultUnavailable, unseal_version
 from providers.connection_views import connection_database_qualified
@@ -50,7 +51,7 @@ def query_published_registrar(route, domain):
         return LIVE_AVAILABILITY_ADAPTERS[connection.adapter_key](connection, unseal_version(version), domain)
     except (KeyError, TypeError, ValueError, AttributeError, DatabaseError,
             IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist,
-            VaultUnavailable, CloudflareINT01Denied):
+            VaultUnavailable, CloudflareINT01Denied, ResellerClubUnavailable):
         return None
 
 
