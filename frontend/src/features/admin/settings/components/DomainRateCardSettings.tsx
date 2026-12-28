@@ -31,9 +31,9 @@ function markup(cost:string|undefined,fx:string,rule:MarkupRule):string|null{
  const result=rule.mode==="percent"?value*(1+amount/100):value+amount;
  return Number.isFinite(result)&&result>0&&result<=99999999.99?(Math.ceil(result*100-1e-7)/100).toFixed(2):null;
 }
-const registrarAdapters=["cloudflare-registrar-live","resellerclub","namecheap","opensrs"];
+const registrarAdapters=["cloudflare-registrar","cloudflare-registrar-live","resellerclub","namecheap","opensrs"];
 const publicationAdapters=["cloudflare-registrar-live","resellerclub"];
-const registrarStatus=(r:DraftConnection)=>r.environment==="test"?"Test account":r.verification_status==="verified"?"Verified":r.verification_status==="recheck_required"?"Recheck required":"Awaiting verification";
+const registrarStatus=(r:DraftConnection)=>r.adapter_key==="cloudflare-registrar"?"Sandbox only":r.environment==="test"?"Test account":r.verification_status==="verified"?"Verified":r.verification_status==="recheck_required"?"Recheck required":"Awaiting verification";
 const editorHref=(tld:string)=>"/admin/domain-pricing?edit="+encodeURIComponent(tld);
 export function DomainRateCardSettings({editTld}:{editTld?:string}){
  const [cards,setCards]=useState<RateCard[]>([]),[search,setSearch]=useState(""),[filter,setFilter]=useState("all"),[term,setTerm]=useState<Period>("1");
@@ -52,9 +52,9 @@ export function DomainRateCardSettings({editTld}:{editTld?:string}){
    if(editTld){const selected=editTld==="new"?blank():result.results.find(c=>c.tld===editTld);if(selected)edit(selected);else setError("Extension not found. Return to the pricing directory.");}}
   catch{setError("Unable to load domain prices. Refresh to retry.");}finally{setLoading(false);}
  }
- useEffect(()=>{void load();void api.get<MarkupRule>("/domains/admin/markup/domains/").then(setRule).catch(()=>{});void readConnectionOverview().then(({connections,truncated})=>{setRegistrars(connections.filter(c=>registrarAdapters.includes(c.adapter_key)&&c.state==="draft"&&c.credential_configured));setConnectionsTruncated(truncated);}).catch(()=>setConnectionError("Saved registrar connections could not be loaded. Refresh or open Integrations."));},[]);
+ useEffect(()=>{void load();void api.get<MarkupRule>("/domains/admin/markup/domains/").then(setRule).catch(()=>{});void readConnectionOverview("registrars").then(({connections,truncated})=>{setRegistrars(connections.filter(c=>registrarAdapters.includes(c.adapter_key)&&c.state==="draft"&&c.credential_configured));setConnectionsTruncated(truncated);}).catch(()=>setConnectionError("Saved registrar connections could not be loaded. Refresh or open Integrations."));},[]);
  useEffect(()=>{if(rule&&draft)setIndividual({...rule,...draft.markup_rule});},[rule,draft?.tld]);
- const liveRegistrars=registrars.filter(r=>r.environment==="live");
+ const liveRegistrars=registrars.filter(r=>r.environment==="live"&&r.adapter_key!=="cloudflare-registrar");
  function edit(card:RateCard){setDraft({...card,registration:{...card.registration},renewal:{...card.renewal}});setIndividual(rule?{...rule,...card.markup_rule}:null);setRegistrarId(supplier(card)?.connection_id||card.published_registrar?.connection_id||"");setNotice("");setError("");}
  function applyMarkup(chosen:MarkupRule|null){if(!draft||!chosen)return;const s=supplier(draft);if(!s)return;
   setDraft({...draft,markup_rule:{mode:chosen.mode,amount:chosen.amount},registration:{...draft.registration,"1":markup(s.costs.registration,s.ngn_per_unit,chosen)},renewal:{...draft.renewal,"1":markup(s.costs.renewal,s.ngn_per_unit,chosen)},transfer_price:markup(s.costs.transfer,s.ngn_per_unit,chosen)??draft.transfer_price});

@@ -7,9 +7,9 @@ export type DraftConnection={
 };
 type ConnectionResponse={results:DraftConnection[];truncated:boolean;execution_enabled:false};
 type SchemaResponse={integrations:{key:string;enabled_for_execution:false}[];execution_enabled:false};
-export async function readConnectionOverview(){
+export async function readConnectionOverview(category?: "registrars"){
  const [records,schema]=await Promise.all([
-  api.get<ConnectionResponse>("/providers/connections/"),
+  api.get<ConnectionResponse>("/providers/connections/"+(category?"?category="+category:"")),
   api.get<SchemaResponse>("/providers/connections/schemas/")
  ]);
  if(records.execution_enabled!==false||schema.execution_enabled!==false||

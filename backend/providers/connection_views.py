@@ -148,7 +148,11 @@ def connections(request):
     assert_admin(request.user)
     if request.method=="GET":
         try:
-            rows=list(IntegrationConnection.objects.order_by("-created_at","pk")[:51])
+            rows_query = IntegrationConnection.objects.all()
+            if request.query_params.get("category") == "registrars":
+                rows_query = rows_query.filter(adapter_key__in=(
+                    "cloudflare-registrar", "cloudflare-registrar-live", "resellerclub", "namecheap", "opensrs"))
+            rows=list(rows_query.order_by("-created_at","pk")[:51])
         except (OperationalError, ProgrammingError):
             return Response({"detail":"Connection registry is not available yet."},status=503)
         receipts=verification_receipts(rows[:50])

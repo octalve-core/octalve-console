@@ -74,7 +74,7 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
   </p>
   <form onSubmit={check} className="space-y-3" autoComplete="off">
    {publication?<p className="text-xs text-console-muted">Check current standard pricing for {publication.tld}. No domain will be purchased.</p>:<label className="block text-xs">Domain to check
-    <input type="text" name="domain" required maxLength={253} placeholder={publication?"available-name"+publication.tld:"candidate-example.com"} spellCheck={false} autoCapitalize="off" autoComplete="off" className={inputStyle}/>
+    <input type="text" name="domain" required maxLength={253} placeholder="candidate-example.com" spellCheck={false} autoCapitalize="off" autoComplete="off" className={inputStyle}/>
    </label>}
    <button type="submit" disabled={working} className="min-h-11 w-full rounded-lg bg-console-primary px-3 py-2 text-xs font-medium text-white disabled:opacity-50">
     {working?"Checking supplier…":"Check supplier price"}
