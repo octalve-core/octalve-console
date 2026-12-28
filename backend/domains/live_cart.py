@@ -19,7 +19,7 @@ from providers.connection_models import IntegrationConnection,IntegrationCredent
 from providers.cloudflare_int01 import CloudflareINT01Denied
 from providers.registrar_names import require_standard_domain as require_domain
 from .models import Domain,TLDPricing
-from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused
+from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused,valid_years
 from .combined_cart import services_for
 from .pilot import DomainPurchaseThrottle
 
@@ -129,7 +129,7 @@ def payment_ready(invoice):
         grant=signing.loads(d.metadata[KEY]["grant"],salt=SALT)
         if (d.metadata[KEY]["state"]!="queued" or grant["order"]!=order.pk or grant["owner"]!=invoice.client_id
             or grant["item"]!=d.order_item_id or grant["domain"]!=d.domain_name or digest(d.registrant_contact)!=grant["contact_digest"]
-            or Decimal(grant["retail"])!=d.order_item.subtotal):
+            or Decimal(grant["retail"])!=d.order_item.subtotal or not valid_years(grant["years"]) or d.order_item.months!=12*grant["years"] or grant.get("currency")!="NGN" or order.currency!="NGN"):
             raise RegistrationRefused()
         row,_=load(grant["route"])
         if row.adapter_key!=d.registrar or account_id(row)!=grant["account_id"] or d.registration_type!=grant.get("operation","register"):

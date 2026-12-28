@@ -60,7 +60,7 @@ def connector(route):
 def account_id(row):
     return row.public_settings["reseller_id" if row.adapter_key=="resellerclub" else "account_id"]
 
-def cost_snapshot(price,domain):
+def cost_snapshot(price,domain,years=1):
     route=price.metadata.get("published_registrar")
     cost=price.metadata.get("published_registrar_cost_v1")
     if (price.status!="active" or not isinstance(route,dict) or not isinstance(cost,dict)
@@ -75,11 +75,39 @@ def cost_snapshot(price,domain):
         or Decimal(proof["registration_cost"])>Decimal(cost["registration_cost"])
         or Decimal(proof["registration_cost"])*Decimal(cost["ngn_per_unit"])>price.register_price):
         raise RegistrationRefused("Availability or supplier price changed.")
+    if years != 1:
+        if row.adapter_key!="cloudflare-registrar-live" or years not in adapter.supported_registration_terms(price.tld[1:],live=True):
+            raise RegistrationRefused("Supplier does not support this term.")
+        if Decimal(proof["renewal_cost"])>Decimal(cost["renewal_cost"]):
+            raise RegistrationRefused("Supplier renewal price changed.")
+        if supplier_total(proof,years)*Decimal(cost["ngn_per_unit"])>retail_for(price,"register",years):
+            raise RegistrationRefused("Supplier price changed.")
     return route,cost,proof
 
-def quote(user,name,operation="register"):
+def valid_years(years):
+    return type(years) is int and years in (1,2,3,5,10)
+
+def supplier_total(proof,years):
+    return Decimal(proof["registration_cost"])+(Decimal(proof["renewal_cost"])*(years-1) if years>1 else Decimal(0))
+
+def retail_for(price,operation,years):
+    if not valid_years(years) or (operation=="transfer" and years!=1):
+        raise RegistrationRefused("Unsupported registration term.")
+    if operation=="transfer":
+        return price.transfer_price
+    if years==1:
+        return price.register_price
+    from .tld_pricing_admin import published_registration_terms
+    value=published_registration_terms(price).get(str(years))
+    if not value:
+        raise RegistrationRefused("This registration term is not published.")
+    return Decimal(value)
+
+def quote(user,name,operation="register",years=1):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at:
         raise RegistrationRefused("Verified customer and live checkout required.")
+    if not valid_years(years) or (operation=="transfer" and years!=1):
+        raise RegistrationRefused("Unsupported registration term.")
     name=require_domain(name)
     if name.count(".")!=1:
         raise RegistrationRefused("Only reviewed standard generic domain extensions are supported.")
@@ -100,12 +128,12 @@ def quote(user,name,operation="register"):
             raise RegistrationRefused()
         retail=price.transfer_price
     elif operation=="register":
-        route,cost,proof=cost_snapshot(price,name)
-        retail=price.register_price
+        retail=retail_for(price,operation,years)
+        route,cost,proof=cost_snapshot(price,name,years)
     else: raise RegistrationRefused()
     grant={"owner":user.pk,"domain":name,"route":route,"cost":cost,"retail":str(retail),"operation":operation,
-        "supplier_amount":proof["transfer_cost" if operation=="transfer" else "registration_cost"],"currency":"NGN","years":1}
-    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":1}
+        "supplier_amount":proof["transfer_cost"] if operation=="transfer" else str(supplier_total(proof,years)),"currency":"NGN","years":years}
+    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years}
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -129,7 +157,7 @@ def accept(user,token,contact,auth_code=None):
         raise RegistrationRefused("Invalid quote.")
     grant=signing.loads(token,salt=SALT,max_age=300)
     name=require_domain(grant["domain"])
-    if grant["owner"]!=user.pk or grant["years"]!=1:
+    if grant["owner"]!=user.pk or not valid_years(grant["years"]) or grant.get("currency")!="NGN":
         raise RegistrationRefused("Quote ownership mismatch.")
     contact=validate_contact(user,contact)
     operation=grant.get("operation","register")
@@ -140,12 +168,13 @@ def accept(user,token,contact,auth_code=None):
         raise RegistrationRefused()
     price=TLDPricing.objects.select_for_update().get(tld="."+name.rsplit(".",1)[1],status="active")
     if (price.metadata.get("published_registrar")!=grant["route"] or price.metadata.get("published_registrar_cost_v1")!=grant["cost"]
-        or str(price.transfer_price if operation=="transfer" else price.register_price)!=grant["retail"]):
+        or str(retail_for(price,operation,grant["years"]))!=grant["retail"]):
         raise RegistrationRefused("Price changed. Request a new quote.")
     row,_=load(grant["route"])
     require_domain(name,row.adapter_key)
     if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec: raise RegistrationRefused()
     if operation=="transfer" and row.adapter_key!="resellerclub": raise RegistrationRefused()
+    if grant["years"]!=1 and row.adapter_key!="cloudflare-registrar-live": raise RegistrationRefused()
     if row.adapter_key=="resellerclub" and not policy(row):
         raise RegistrationRefused("Registrar authority unavailable.")
     prior=Domain.objects.select_for_update().filter(domain_name__iexact=name).first()
@@ -165,7 +194,7 @@ def accept(user,token,contact,auth_code=None):
     order=Order.objects.create(client=user,status="pending_payment",currency="NGN",
         metadata={"billing_contact":billing_contact_snapshot(user)})
     item=OrderItem.objects.create(order=order,item_type="domain",product_id=0,plan_id=0,billing_cycle_id=0,
-        domain_name=name,description=name+(" transfer" if operation=="transfer" else " registration")+" (1 year)",unit_price=Decimal(grant["retail"]),cycle_key="1yr",months=12)
+        domain_name=name,description=name+(" transfer" if operation=="transfer" else " registration")+f" ({grant['years']} year"+("s)" if grant["years"]!=1 else ")"),unit_price=Decimal(grant["retail"]),cycle_key=f"{grant['years']}yr",months=12*grant["years"])
     order.refresh_from_db()
     domain=Domain.objects.create(client=user,domain_name=name,tld=price.tld,order_item=item,registration_type=operation,
         registrar=row.adapter_key,status="pending",is_active=False,registration_date=None,
@@ -186,7 +215,8 @@ def authority(domain,*,lock=False):
     if (digest(domain.registrant_contact)!=grant.get("contact_digest") or domain.management_kind!="registrar" or domain.registrar not in ("cloudflare-registrar-live","resellerclub") or domain.status!="pending"
         or not item or item.pk!=grant["item"] or item.order_id!=grant["order"] or item.item_type!="domain"
         or domain.registration_type!=grant.get("operation","register") or item.domain_name!=domain.domain_name or domain.domain_name!=grant["domain"] or domain.client_id!=grant["owner"]
-        or item.order.client_id!=domain.client_id or item.months!=12 or item.quantity!=1 or str(item.subtotal)!=grant["retail"]
+        or item.order.client_id!=domain.client_id or not valid_years(grant["years"]) or item.months!=12*grant["years"] or item.quantity!=1 or str(item.subtotal)!=grant["retail"]
+        or grant.get("currency")!="NGN" or item.order.currency!="NGN" or (grant["years"]!=1 and (domain.registrar!="cloudflare-registrar-live" or domain.registration_type!="register"))
         or {"domain_id":domain.pk,"item":item.pk} not in claims_for(item.order)):
         raise RegistrationRefused("Registration authority changed.")
     invoices=Invoice.objects.filter(order_id=item.order_id,client_id=domain.client_id)
@@ -221,7 +251,9 @@ def transition(domain_id):
         if state=="queued":
             proof=adapter.live_domain_check(domain.domain_name)
             if (proof.get("name")!=domain.domain_name or proof.get("registrable") is not True or proof.get("currency")!=grant["cost"]["currency"]
-                or Decimal(proof["registration_cost"])>Decimal(grant["supplier_amount"])):
+                or supplier_total(proof,grant["years"])>Decimal(grant["supplier_amount"])):
+                return "held"
+            if grant["years"]!=1 and (grant["years"] not in adapter.supported_registration_terms(domain.tld[1:],live=True) or Decimal(proof["registration_cost"])>Decimal(grant["cost"]["registration_cost"]) or Decimal(proof["renewal_cost"])>Decimal(grant["cost"]["renewal_cost"])):
                 return "held"
             with transaction.atomic():
                 # Invoice -> payment -> domain order is consistent with settlement.
@@ -239,7 +271,7 @@ def transition(domain_id):
             # The uncertain state MUST commit before the external mutation.
             if load(grant["route"])[1]!=secret:
                 return "held"
-            registrar_request(row.public_settings["account_id"],secret,domain.domain_name,"create",domain.registrant_contact)
+            registrar_request(row.public_settings["account_id"],secret,domain.domain_name,"create",domain.registrant_contact,**({"years":grant["years"]} if grant["years"]!=1 else {}))
         elif state!="uncertain":
             return "held"
         workflow=registrar_request(row.public_settings["account_id"],secret,domain.domain_name,"status")
@@ -258,7 +290,7 @@ def transition(domain_id):
         reserved=parse_datetime(entry["reserved_at"])
         if (proof.get("status")!="active" or not created or not expires or not reserved
             or created.utcoffset() is None or expires.utcoffset() is None or created<reserved-timedelta(minutes=5)
-            or created>timezone.now()+timedelta(minutes=5) or expires<created+relativedelta(years=1)-timedelta(days=1)):
+            or created>timezone.now()+timedelta(minutes=5) or expires<created+relativedelta(years=grant["years"])-timedelta(days=1)):
             return "held"
         with transaction.atomic():
             Invoice.objects.select_for_update().get(pk=invoice.pk)
@@ -405,7 +437,10 @@ def checkout_readiness(user,name):
             if invoice:
                 return {"available":True,"invoice_public_id":str(invoice.public_id)}
         price=TLDPricing.objects.filter(tld="."+name.rsplit(".",1)[1],status="active").first()
-        return {"available":published_checkout_ready(name, price)}
+        available=published_checkout_ready(name, price)
+        from .tld_pricing_admin import published_registration_terms
+        terms=published_registration_terms(price) if available else {}
+        return {"available":available,**({"registration_terms":[1,*sorted(int(k) for k in terms)]} if terms else {})}
     except (DatabaseError, KeyError, TypeError, ValueError):
         return {"available":False}
 
@@ -417,8 +452,8 @@ def registration_checkout(request):
         return Response(checkout_readiness(request.user,request.query_params.get("domain","")),headers=HEADERS)
     data=request.data
     try:
-        if isinstance(data,dict) and set(data) in ({"domain"},{"domain","operation"}):
-            return Response(quote(request.user,data["domain"],data.get("operation","register")),headers=HEADERS)
+        if isinstance(data,dict) and set(data) in ({"domain"},{"domain","operation"},{"domain","years"},{"domain","operation","years"}):
+            return Response(quote(request.user,data["domain"],data.get("operation","register"),data.get("years",1)),headers=HEADERS)
         if isinstance(data,dict) and set(data) in ({"quote","contact","consent"},{"quote","contact","consent","auth_code"}) and data["consent"] is True:
             return Response(accept(request.user,data["quote"],data["contact"],data.get("auth_code")),status=201,headers=HEADERS)
         raise RegistrationRefused("Review the registration terms and registrant contact.")

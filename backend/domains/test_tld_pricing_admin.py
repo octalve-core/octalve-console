@@ -330,3 +330,43 @@ class TLDPriceSettingsTests(TestCase):
         self.assertEqual(TLDPricing.objects.get(tld=".com").register_price,Decimal("19000.00"))
         self.assertEqual(AuditLog.objects.filter(entity_type="TLDPricing",action="settings_updated").count(),125)
         self.assertEqual(TLDPricing.objects.get(tld=".fixture0").metadata["period_pricing_v1"]["registration"]["2"],"33000.00")
+
+
+    def test_saved_draft_publish_without_browser_quote_and_supported_terms(self):
+        self.assertEqual(self.client.post(URL,payload(tld=".com"),format="json").status_code,200)
+        row=IntegrationConnection.objects.create(adapter_key="cloudflare-registrar-live",label="Live fixture",environment="live",state="draft",current_version=1,created_by=self.owner)
+        IntegrationCredentialVersion.objects.create(connection=row,version=1,key_id="v1",ciphertext="synthetic")
+        proof={"actor_id":str(self.owner.pk),"connection_id":str(row.pk),"credential_version":1,"connection_updated_at":row.updated_at.isoformat(),"tld":".com",
+               "currency":"USD","registration_cost":"10.00","renewal_cost":"12.00","registration_terms":[1,2,3,5]}
+        draft={"registration":{"1":"18430.50","2":"36861.00","3":"37000.00","5":"90000.00","10":"200000.00"},
+               "renewal":{"1":"19000.00","2":"38000.00","3":None,"5":None,"10":None},
+               "transfer_price":None,"description":"Commercial fixture","markup_rule":None}
+        body={"action":"publish","tld":".com","expected_revision":1,"confirm_password":PASSWORD,"totp_code":"123456",
+              "supplier_connection_id":str(row.pk),"supplier_currency":"USD","ngn_per_supplier_unit":"1500","pricing_mode":"fixed","draft_prices":draft}
+        with patch("domains.commercial_pricing.fresh_publication_quote",return_value=proof) as vendor:
+            res=self.client.post(URL+"publication/",body,format="json")
+            self.assertEqual(res.status_code,200,res.data)
+            self.assertEqual(res.data["published_prices"]["registration"],"18430.50")
+            self.assertEqual(res.data["published_registration_terms"],{"2":"36861.00","5":"90000.00"})
+            self.assertEqual(res.data["registration"]["3"],"37000.00")
+            self.assertEqual(self.client.post(URL+"publication/",body,format="json").status_code,409)
+            vendor.assert_called_once()
+
+    def test_reviewed_registrar_bulk_import_preserves_existing(self):
+        from .public_registrar import LIVE_AVAILABILITY_ADAPTERS
+        connection=IntegrationConnection.objects.create(adapter_key="cloudflare-registrar-live",label="Cloudflare fixture",
+            environment="live",state="draft",current_version=1,created_by=self.owner)
+        TLDPricing.objects.create(tld=".com",status="active",register_price="19000.00",renewal_price="20000.00",transfer_price="21000.00")
+        auth={"confirm_password":PASSWORD,"totp_code":"123456"}
+        def query(row,credentials,name):
+            self.assertTrue(name.endswith(".net"))
+            return {"name":name,"registrable":True,"currency":"USD","registration_cost":"10.00","renewal_cost":"12.00"}
+        with patch("domains.commercial_pricing.ready",return_value=True),patch("domains.commercial_pricing.check_mutation"),patch("domains.commercial_pricing.pricing_token",return_value="synthetic"),patch.dict(LIVE_AVAILABILITY_ADAPTERS,{"cloudflare-registrar-live":query}):
+            preview=self.client.post(URL+"import/",{"action":"catalogue","connection_id":str(connection.pk),"policy_revision":0,**auth},format="json")
+            self.assertEqual(preview.status_code,200,preview.data)
+            self.assertEqual(preview.data["existing_skipped"],1)
+            self.assertEqual([x["tld"] for x in preview.data["results"]],[".net"])
+            committed=self.client.post(URL+"import/",{"action":"commit","quote":preview.data["quote"],"ngn_per_supplier_unit":"1500",**auth},format="json")
+            self.assertEqual(committed.status_code,200,committed.data)
+        self.assertEqual(TLDPricing.objects.get(tld=".net").status,"inactive")
+        self.assertEqual(TLDPricing.objects.get(tld=".com").register_price,Decimal("19000.00"))

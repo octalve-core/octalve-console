@@ -90,11 +90,12 @@ class PublicDomainPrices(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        items = TLDPricing.objects.filter(status="active").order_by("sort_order", "tld")[:150]
+        from domains.tld_pricing_admin import published_registration_terms
+        items = TLDPricing.objects.filter(status="active").order_by("sort_order", "tld")[:1000]
         return Response({"currency": "NGN", "registrar_connected": False,
                          "tlds": [{"tld": item.tld.lower(), "registration_price": str(item.register_price),
                                    "renewal_price": str(item.renewal_price),
-                                   "transfer_price": str(item.transfer_price) if (not isinstance(item.metadata, dict) or not item.metadata.get("published_registrar") or (isinstance(item.metadata.get("published_registrar_cost_v1"), dict) and item.metadata["published_registrar_cost_v1"].get("transfer_cost"))) else None}
+                                   "transfer_price": str(item.transfer_price) if (not isinstance(item.metadata, dict) or not item.metadata.get("published_registrar") or (isinstance(item.metadata.get("published_registrar_cost_v1"), dict) and item.metadata["published_registrar_cost_v1"].get("transfer_cost"))) else None, **({"registration_terms":terms} if (terms:=published_registration_terms(item)) else {})}
                                   for item in items if item.register_price > 0]},
                         headers={"Cache-Control": "public, max-age=60"})
 

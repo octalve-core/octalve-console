@@ -130,7 +130,7 @@ class FixedCloudflareTransport:
             raise CloudflareINT01Denied()
         # Network operations are defined solely in the adapter below; reject
         # generic paths and arbitrary request bodies even if called directly.
-        if not re.fullmatch(r"/zones(?:/[a-f0-9]{32})?(?:/dns_records\?page=(?:[1-9]|10)&per_page=100)?|/accounts/[a-f0-9]{32}/registrar-sandbox/(?:domain-check|extensions/(?:com|net)|registrations(?:/[a-z0-9.-]+(?:/registration-status)?)?)|/accounts/[a-f0-9]{32}/registrar/(?:domain-check|registrations/[a-z0-9.-]+)",path):
+        if not re.fullmatch(r"/zones(?:/[a-f0-9]{32})?(?:/dns_records\?page=(?:[1-9]|10)&per_page=100)?|/accounts/[a-f0-9]{32}/registrar-sandbox/(?:domain-check|extensions/(?:com|net)|registrations(?:/[a-z0-9.-]+(?:/registration-status)?)?)|/accounts/[a-f0-9]{32}/registrar/(?:domain-check|extensions/(?:com|net)|registrations/[a-z0-9.-]+)",path):
             raise CloudflareINT01Denied()
         if "/registrar/registrations/" in path:
             if method!="GET":
@@ -388,11 +388,12 @@ class CloudflareINT01:
             raise CloudflareINT01Denied()
         return {"extension":extension,"schema_received":True}
 
-    def supported_registration_terms(self, extension):
+    def supported_registration_terms(self, extension, *, live=False):
         """Strictly interpret explicit supplier schema bounds; never guess terms."""
         if extension not in ("com", "net"):
             raise CloudflareINT01Denied()
-        data = _require_result(self.transport("GET", self._path("extensions/" + extension)))
+        path = f"/accounts/{self.account_id}/registrar/extensions/{extension}" if live else self._path("extensions/" + extension)
+        data = _require_result(self.transport("GET", path))
         if (not isinstance(data, dict) or not isinstance(data.get("metadata"), dict)
                 or data["metadata"].get("name") != extension or data["metadata"].get("tld") != extension):
             raise CloudflareINT01Denied()
@@ -401,12 +402,13 @@ class CloudflareINT01:
         field = properties.get("years") if isinstance(properties, dict) else None
         if not isinstance(field, dict):
             return []
+        periods = (1,2,3,5,10) if live else (1,2,5,10)
         allowed = field.get("enum")
         if isinstance(allowed, list) and all(type(x) is int for x in allowed):
-            return [n for n in (1, 2, 5, 10) if n in allowed]
+            return [n for n in periods if n in allowed]
         minimum, maximum = field.get("minimum"), field.get("maximum")
         if type(minimum) is int and type(maximum) is int and 1 <= minimum <= maximum <= 10:
-            return [n for n in (1, 2, 5, 10) if minimum <= n <= maximum]
+            return [n for n in periods if minimum <= n <= maximum]
         return []
 
     def get_registration(self,domain):
