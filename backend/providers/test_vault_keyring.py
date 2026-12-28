@@ -114,3 +114,31 @@ class VaultKeyringTests(TestCase):
             with override_settings(**dict(self.key_config,**extra)):
                 with self.assertRaises(VaultUnavailable):
                     rewrap_versions()
+
+
+
+    def test_new_additional_provider_credentials_bind_account_and_environment(self):
+        for adapter,settings in (("namecheap",{"api_username":"merchant","client_ip":"8.8.8.8"}),
+                ("opensrs",{"reseller_username":"merchant"}),("digitalocean",{}),("hetzner",{}),("vultr",{})):
+            with self.subTest(adapter=adapter):
+                connection=IntegrationConnection.objects.create(adapter_key=adapter,label="Fixture",environment="live",public_settings=settings)
+                row=IntegrationCredentialVersion.objects.create(connection=connection,version=1,key_id="old",
+                    ciphertext=seal(adapter,connection.pk,1,VALUE,public_settings=settings,environment="live"))
+                self.assertEqual(unseal_version(row),VALUE)
+                connection.environment="test"
+                with self.assertRaises(VaultUnavailable):
+                    unseal_version(row)
+                connection.environment="live"
+                connection.public_settings={**settings,"substituted":True}
+                with self.assertRaises(VaultUnavailable):
+                    unseal_version(row)
+
+    def test_offline_rewrap_does_not_reauthorize_legacy_provider_identity(self):
+        connection=IntegrationConnection.objects.create(adapter_key="opensrs",label="Legacy",environment="live",public_settings={"reseller_username":"merchant"})
+        row=IntegrationCredentialVersion.objects.create(connection=connection,version=1,key_id="old",
+                    ciphertext=seal("opensrs",connection.pk,1,VALUE))
+        before=Fernet(OLD.encode()).decrypt(row.ciphertext.encode())
+        with override_settings(**self.key_config,CLOUD_PROVIDER_VAULT_REWRAP_ENABLED=True):
+            rewrap_versions(apply=True)
+        row.refresh_from_db()
+        self.assertEqual(Fernet(NEW.encode()).decrypt(row.ciphertext.encode()),before)
