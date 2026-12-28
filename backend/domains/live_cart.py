@@ -19,7 +19,7 @@ from providers.connection_models import IntegrationConnection,IntegrationCredent
 from providers.cloudflare_int01 import CloudflareINT01Denied
 from providers.registrar_names import require_standard_domain as require_domain
 from .models import Domain,TLDPricing
-from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused,valid_years
+from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused,valid_years,retail_for
 from .combined_cart import services_for
 from .pilot import DomainPurchaseThrottle
 
@@ -41,21 +41,36 @@ def service_snapshot(items):
     return result
 
 def validate_selection(names,services):
+    # Legacy string selections retain the one-year default. A structured
+    # selection carries the customer's term through the signed basket.
     if (not isinstance(names,list) or not 1<=len(names)<=MAX_CHECKOUT_DOMAINS
-        or any(not isinstance(n,str) for n in names) or len(set(names))!=len(names)
         or not isinstance(services,list) or len(names)+len(services)>20):
         raise RegistrationRefused()
-    names=sorted(require_domain(n) for n in names)
+    selections={}
+    for item in names:
+        if isinstance(item,str):
+            name,years=item,1
+        elif isinstance(item,dict) and set(item)=={"domain","years"}:
+            name,years=item["domain"],item["years"]
+        else:
+            raise RegistrationRefused()
+        if not valid_years(years):
+            raise RegistrationRefused()
+        name=require_domain(name)
+        if name in selections:
+            raise RegistrationRefused()
+        selections[name]=years
+    names=sorted(selections.items())
     if any(not isinstance(i,dict) or set(i)!={"plan_id","offer_revision","cycle_key","domain_name","quantity"} for i in services):
         raise RegistrationRefused()
     return names
 
 def quote_cart(user,names,services):
     names=validate_selection(names,services)
-    grants=[signing.loads(quote(user,name)["quote"],salt=SALT) for name in names]
+    grants=[signing.loads(quote(user,name,years=years)["quote"],salt=SALT) for name,years in names]
     with transaction.atomic():
         items=services_for(services);require_hosting_domains(items);snaps=service_snapshot(items)
-    lines=[{"name":g["domain"],"amount":g["retail"],"kind":"domain","period":"1 year"} for g in grants]+[
+    lines=[{"name":g["domain"],"amount":g["retail"],"kind":"domain","period":f"{g['years']} year"+("s" if g["years"]!=1 else "")} for g in grants]+[
         {"name":s["description"],"amount":s["unit_price"],"kind":"hosting","domain":s["domain_name"],"period":s["cycle_key"]} for s in snaps]
     total=sum(Decimal(x["amount"]) for x in lines)
     if total<=0 or total>Decimal("9999999999.99"):raise RegistrationRefused()
@@ -76,14 +91,16 @@ def accept_cart(user,token,contact,checkout_id):
         if prior.metadata[CART]["basket_digest"]!=digest(basket) or prior.metadata[CART]["contact_digest"]!=digest(contact):raise RegistrationRefused()
         inv=prior.invoices.get()
         return {"invoice_public_id":str(inv.public_id)}
-    names=validate_selection([g["domain"] for g in basket["domains"]],basket["services"])
+    selections=validate_selection([{"domain":g["domain"],"years":g["years"]} for g in basket["domains"]],basket["services"])
+    names=[name for name,_ in selections]
     rates={p.tld:p for p in TLDPricing.objects.select_for_update().filter(tld__in=sorted({'.'+n.rsplit('.',1)[1] for n in names}),status="active").order_by("tld")}
     rows=[]
     for g in basket["domains"]:
         p=rates["."+g["domain"].rsplit(".",1)[1]]
-        if g["owner"]!=user.pk or g["operation"]!="register" or g["years"]!=1 or str(p.register_price)!=g["retail"] or p.metadata.get("published_registrar")!=g["route"] or p.metadata.get("published_registrar_cost_v1")!=g["cost"]:raise RegistrationRefused()
+        if g["owner"]!=user.pk or g["operation"]!="register" or not valid_years(g["years"]) or str(retail_for(p,"register",g["years"]))!=g["retail"] or p.metadata.get("published_registrar")!=g["route"] or p.metadata.get("published_registrar_cost_v1")!=g["cost"]:raise RegistrationRefused()
         row,_=load(g["route"])
         require_domain(g["domain"],row.adapter_key)
+        if g["years"]!=1 and row.adapter_key!="cloudflare-registrar-live":raise RegistrationRefused()
         if p.is_premium or p.local_presence_required or p.requires_id_protection or p.requires_dnssec: raise RegistrationRefused()
         rows.append((g,p,row))
     if Domain.objects.filter(domain_name__in=names).exists():raise RegistrationRefused("Resume the existing domain invoice.")
@@ -92,7 +109,7 @@ def accept_cart(user,token,contact,checkout_id):
     order=Order.objects.create(client=user,status="pending_payment",currency="NGN",metadata={"billing_contact":billing_contact_snapshot(user)})
     claims=[]
     for g,p,row in rows:
-        item=OrderItem.objects.create(order=order,item_type="domain",product_id=0,plan_id=0,billing_cycle_id=0,domain_name=g["domain"],description=g["domain"]+" registration (1 year)",unit_price=p.register_price,cycle_key="1yr",months=12)
+        item=OrderItem.objects.create(order=order,item_type="domain",product_id=0,plan_id=0,billing_cycle_id=0,domain_name=g["domain"],description=g["domain"]+f" registration ({g['years']} year"+("s)" if g["years"]!=1 else ")"),unit_price=Decimal(g["retail"]),cycle_key=f"{g['years']}yr",months=12*g["years"])
         claim=Domain.objects.create(client=user,domain_name=g["domain"],tld=p.tld,order_item=item,registration_type="register",registrar=row.adapter_key,status="pending",is_active=False,registration_date=None,auto_renew=False,registrant_contact=contact,metadata={KEY:{"state":"queued","grant":signing.dumps({**g,"order":order.pk,"item":item.pk,"account_id":account_id(row),"contact_digest":digest(contact)},salt=SALT)}})
         claims.append({"domain_id":claim.pk,"item":item.pk})
     for s in snaps:
@@ -169,3 +186,4 @@ def checkout(request):
         raise RegistrationRefused()
     except (RegistrationRefused,CloudflareINT01Denied,VaultUnavailable,DjangoValidationError,DatabaseError,KeyError,TypeError,ValueError,ArithmeticError,signing.BadSignature,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist,TLDPricing.DoesNotExist):
         raise ValidationError("Live cart is unavailable or changed. No new payment was initiated.") from None
+

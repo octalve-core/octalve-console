@@ -90,13 +90,15 @@ class ExtraRegistrarReadbackTests(SimpleTestCase):
 
     def test_opensrs_signed_balance_readback(self):
         from providers.extra_registrar_readback import verify_registrar_access
-        raw = b'<OPS_envelope><body><data_block><dt_assoc><item key="object">BALANCE</item><item key="is_success">1</item><item key="response_code">200</item><item key="attributes"><dt_assoc><item key="balance">10</item><item key="hold_balance">10</item></dt_assoc></item></dt_assoc></data_block></body></OPS_envelope>'
+        raw = b'<OPS_envelope><body><data_block><dt_assoc><item key="object">DOMAIN</item><item key="action">REPLY</item><item key="is_success">1</item><item key="response_code">200</item><item key="attributes"><dt_assoc><item key="balance">10</item><item key="hold_balance">10</item></dt_assoc></item></dt_assoc></data_block></body></OPS_envelope>'
         session = self.session("post", raw)
         proof = verify_registrar_access("opensrs", {"reseller_username": "merchant"}, "fixture-token-1234", "test", session_factory=lambda: session)
         self.assertFalse(proof["positive_available_balance"])
         self.assertFalse(proof["registration_enabled"])
         self.assertEqual(session.post.call_args.args[0], "https://horizon.opensrs.net:55443/")
         self.assertRegex(session.post.call_args.kwargs["headers"]["X-Signature"], r"^[a-f0-9]{32}$")
+        self.assertIn(b'<item key="object">DOMAIN</item>', session.post.call_args.kwargs["data"])
+        self.assertIn(b'GET_BALANCE', session.post.call_args.kwargs["data"])
         session.close.assert_called_once()
 
     def test_xml_entities_and_redirects_refused(self):
@@ -129,3 +131,32 @@ class ExtraRegistrarReadbackTests(SimpleTestCase):
         self.assertEqual(result[".fixture124"]["renewal_cost"],"10.00")
         self.assertNotIn("ProductName",session.get.call_args.kwargs["params"])
         session.get.assert_called_once()
+
+
+
+    def test_opensrs_prices_are_signed_readonly_and_use_documented_billing_currency(self):
+        import hashlib
+        from providers.extra_registrar_readback import opensrs_price_inventory
+        raw = b'<OPS_envelope><body><data_block><dt_assoc><item key="object">DOMAIN</item><item key="action">REPLY</item><item key="is_success">1</item><item key="response_code">200</item><item key="attributes"><dt_assoc><item key="price">10.25</item></dt_assoc></item></dt_assoc></data_block></body></OPS_envelope>'
+        session = self.session("post", raw)
+        secret = "fixture-token-1234"
+        result = opensrs_price_inventory({"reseller_username": "merchant"}, secret, "octalve-fixture.com", session_factory=lambda: session)
+        self.assertEqual(result, {"currency": "USD", "registration_cost": "10.25", "renewal_cost": "10.25", "transfer_cost": "10.25"})
+        self.assertEqual(session.post.call_count, 3)
+        for call, operation in zip(session.post.call_args_list, ("new", "renewal", "transfer")):
+            self.assertEqual(call.args[0], "https://rr-n1-tor.opensrs.net:55443/")
+            self.assertFalse(call.kwargs["allow_redirects"])
+            payload = call.kwargs["data"]
+            self.assertIn(b'GET_PRICE', payload)
+            self.assertIn(f'<item key="reg_type">{operation}</item>'.encode(), payload)
+            key = secret.encode()
+            self.assertEqual(call.kwargs["headers"]["X-Signature"], hashlib.md5(hashlib.md5(payload + key).hexdigest().encode() + key).hexdigest())
+        session.close.assert_called_once()
+
+    def test_opensrs_rejects_premium_price_and_non_successful_balance(self):
+        from providers.extra_registrar_readback import opensrs_price_inventory
+        raw = b'<OPS_envelope><body><data_block><dt_assoc><item key="object">DOMAIN</item><item key="action">REPLY</item><item key="is_success">1</item><item key="response_code">200</item><item key="attributes"><dt_assoc><item key="price">100</item><item key="is_registry_premium">1</item></dt_assoc></item></dt_assoc></data_block></body></OPS_envelope>'
+        session = self.session("post", raw)
+        with self.assertRaises(ProviderReadbackFailed):
+            opensrs_price_inventory({"reseller_username": "merchant"}, "fixture-token-1234", "octalve-fixture.com", session_factory=lambda: session)
+        session.post.assert_called_once()

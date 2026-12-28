@@ -23,7 +23,7 @@ from providers.connection_stepup import assert_admin, check_mutation
 from providers.connection_views import VaultMutationThrottle
 from providers.connection_vault import VaultUnavailable, unseal_version
 from providers.connection_audit import verify_chain
-from providers.extra_registrar_readback import namecheap_price_inventory
+from providers.extra_registrar_readback import namecheap_price_inventory, opensrs_price_inventory
 from providers.connection_verification import ProviderReadbackFailed
 from providers.registrar_live_policy import identity, ready, token
 from providers.registrar_names import standard_pricing_candidate, STANDARD_TLDS
@@ -39,6 +39,8 @@ HEADERS = {"Cache-Control": "private, no-store"}
 SCOPES = ("domains", "hosting")
 IMPORT_SALT = "domains.supplier-price-import.v1"
 CATALOGUE_LIMIT = 500
+INVENTORY_ONLY_ADAPTERS = ("namecheap", "opensrs")
+IMPORT_ADAPTERS = tuple(LIVE_AVAILABILITY_ADAPTERS) + INVENTORY_ONLY_ADAPTERS
 
 
 def read_rule(scope, *, lock=False):
@@ -107,7 +109,7 @@ def _import_input(data):
         raise ValidationError("Import one to three standard extensions per request.")
     try:
         row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft",
-                                                  adapter_key__in=tuple(LIVE_AVAILABILITY_ADAPTERS) + ("namecheap",))
+                                                  adapter_key__in=IMPORT_ADAPTERS)
         domains = {}
         for item in samples:
             if not isinstance(item, dict) or set(item) != {"domain", "expected_revision"} or type(item["expected_revision"]) is not int or item["expected_revision"] < 0:
@@ -130,8 +132,10 @@ def _import_input(data):
 
 @sensitive_variables("connection", "version")
 def pricing_token(connection):
-    if connection.adapter_key != "namecheap":
+    if connection.adapter_key not in INVENTORY_ONLY_ADAPTERS:
         return token(connection)
+    if connection.state != "draft" or connection.environment != "live":
+        raise VaultUnavailable()
     verify_chain(connection)
     version = IntegrationCredentialVersion.objects.get(connection=connection, version=connection.current_version, revoked_at__isnull=True)
     return unseal_version(version)["api_key"]
@@ -150,6 +154,8 @@ def _supplier_costs(row, domains):
         with ThreadPoolExecutor(max_workers=3) as executor:
             if row.adapter_key == "namecheap":
                 quotes = list(executor.map(lambda tld: namecheap_price_inventory(row.public_settings, secret, tld), domains))
+            elif row.adapter_key == "opensrs":
+                quotes = list(executor.map(lambda item: opensrs_price_inventory(row.public_settings, secret, item["domain"]), domains.values()))
             else:
                 query = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key]
                 quotes = list(executor.map(lambda item: query(row, credentials, item["domain"]), domains.values()))
@@ -159,7 +165,7 @@ def _supplier_costs(row, domains):
     currencies = set()
     for (tld, item), quote in zip(domains.items(), quotes):
         currency = quote.get("currency")
-        if ((row.adapter_key != "namecheap" and quote.get("registrable") is not True)
+        if ((row.adapter_key not in INVENTORY_ONLY_ADAPTERS and quote.get("registrable") is not True)
                 or not isinstance(currency, str) or len(currency) != 3 or not currency.isascii()
                 or not currency.isalpha() or currency != currency.upper()):
             raise ValidationError(f"{tld}: current standard supplier pricing is unavailable.")
@@ -244,7 +250,7 @@ def bulk_tld_import(request):
         if set(data) != base | {"action", "connection_id", "policy_revision"}:
             raise ValidationError("Use the supplier catalogue fields.")
         try:
-            row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft", adapter_key__in=tuple(LIVE_AVAILABILITY_ADAPTERS)+("namecheap",))
+            row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft", adapter_key__in=IMPORT_ADAPTERS)
         except (ValueError, TypeError, AttributeError, IntegrationConnection.DoesNotExist):
             raise ValidationError("Choose a supported live registrar connection.") from None
         rule = read_rule("domains")
@@ -267,9 +273,11 @@ def bulk_tld_import(request):
                         return tld, None
                     try:
                         sample = standard_pricing_candidate(tld, row.adapter_key)
+                        if row.adapter_key == "opensrs":
+                            return tld, opensrs_price_inventory(row.public_settings, secret, sample)
                         quote = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key](row, credentials, sample)
                         return tld, quote if quote.get("registrable") is True and quote.get("name")==sample else None
-                    except (CloudflareINT01Denied,ResellerClubUnavailable,VaultUnavailable):
+                    except (CloudflareINT01Denied,ResellerClubUnavailable,VaultUnavailable,ProviderReadbackFailed):
                         return tld, None
                 with ThreadPoolExecutor(max_workers=5) as executor:
                     inventory = dict(executor.map(read, ["."+t for t in extensions]))
@@ -394,3 +402,4 @@ def bulk_tld_import(request):
     except (IntegrityError, IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist):
         return Response({"detail": "A price or connection changed. Refresh."}, status=409, headers=HEADERS)
     return Response({"results": results, "published": False, "publication_quote":publication_quote}, headers=HEADERS)
+

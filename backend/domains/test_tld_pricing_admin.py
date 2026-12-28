@@ -379,3 +379,26 @@ class TLDPriceSettingsTests(TestCase):
             self.assertEqual(committed.status_code,200,committed.data)
         self.assertEqual(TLDPricing.objects.get(tld=".net").status,"inactive")
         self.assertEqual(TLDPricing.objects.get(tld=".com").register_price,Decimal("19000.00"))
+
+
+
+    def test_opensrs_bulk_import_only_creates_new_drafts(self):
+        row=IntegrationConnection.objects.create(adapter_key="opensrs",label="OpenSRS fixture",
+            environment="live",state="draft",current_version=1,created_by=self.owner)
+        TLDPricing.objects.create(tld=".com",status="active",register_price="19000.00",renewal_price="20000.00",transfer_price="21000.00")
+        auth={"confirm_password":PASSWORD,"totp_code":"123456"}
+        costs={"currency":"USD","registration_cost":"10.00","renewal_cost":"12.00","transfer_cost":"11.00"}
+        def read(public,secret,name):
+            self.assertNotEqual(name.rsplit(".",1)[-1],"com")
+            return costs
+        with patch("domains.commercial_pricing.ready",return_value=True),patch("domains.commercial_pricing.check_mutation"),patch("domains.commercial_pricing.pricing_token",return_value="synthetic"),patch("domains.commercial_pricing.opensrs_price_inventory",side_effect=read) as vendor:
+            preview=self.client.post(URL+"import/",{"action":"catalogue","connection_id":str(row.pk),"policy_revision":0,**auth},format="json")
+            self.assertEqual(preview.status_code,200,preview.data)
+            self.assertEqual(preview.data["supplier_currency"],"USD")
+            self.assertGreater(len(preview.data["results"]),1)
+            count=len(preview.data["results"])
+            committed=self.client.post(URL+"import/",{"action":"commit","quote":preview.data["quote"],"ngn_per_supplier_unit":"1500",**auth},format="json")
+            self.assertEqual(committed.status_code,200,committed.data)
+            self.assertEqual(vendor.call_count,count)
+        self.assertEqual(TLDPricing.objects.filter(status="inactive").count(),count)
+        self.assertEqual(TLDPricing.objects.get(tld=".com").register_price,Decimal("19000.00"))

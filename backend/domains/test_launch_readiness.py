@@ -311,13 +311,26 @@ class RegistrarLaunchTests(TestCase):
         contact={"name":"Fixture","phone":"+234.8012345678","street":"Fixture Road","city":"Abuja","state":"FCT","country_code":"NG","postal_code":"900001"}
         PaymentGateway.objects.create(code="paystack",name="Live fixture",status="active",test_mode=False,config={})
         with patch("domains.live_registration.enabled",return_value=True),patch("domains.live_registration.resolve_live_key",return_value="fixture"),patch("domains.live_registration.connector",return_value=(row,"fixture",self.supplier)),patch("domains.live_cart.enabled",return_value=True),patch("domains.live_cart.load",return_value=(row,"fixture")):
-            q=live_cart.quote_cart(self.owner,["alpha.com","beta.com"],[])
-            self.assertEqual(q["total"],"34000.00")
+            # Older clients can continue sending strings; a term-aware
+            # basket signs a separate published retail amount per domain.
+            from .live_registration import RegistrationRefused
+            self.supplier.live_domain_check.side_effect=lambda n:{"name":n,"registrable":True,"currency":"USD","registration_cost":"10.00","renewal_cost":"12.00"}
+            self.supplier.supported_registration_terms.return_value=[1,2]
+            self.rate.metadata={**self.rate.metadata,"published_registration_terms_v1":{"revision":1,"prices":{"2":"38000.00"}}}
+            self.rate.save(update_fields=["metadata"])
+            legacy=live_cart.quote_cart(self.owner,["alpha.com","beta.com"],[])
+            self.assertEqual(legacy["total"],"34000.00")
+            with self.assertRaises(RegistrationRefused):
+                live_cart.quote_cart(self.owner,[{"domain":"alpha.com","years":3}],[])
+            q=live_cart.quote_cart(self.owner,[{"domain":"alpha.com","years":2},"beta.com"],[])
+            self.assertEqual(q["lines"][0]["period"],"2 years")
+            self.assertEqual(q["total"],"55000.00")
             key=str(uuid4())
             result=live_cart.accept_cart(self.owner,q["quote"],contact,key)
             self.assertEqual(result,live_cart.accept_cart(self.owner,q["quote"],contact,key))
             invoice=Invoice.objects.get(public_id=result["invoice_public_id"])
-            self.assertEqual(invoice.total,Decimal("34000"))
+            self.assertEqual(invoice.total,Decimal("55000"))
+            self.assertEqual(Domain.objects.get(domain_name="alpha.com").order_item.months,24)
             self.assertTrue(live_cart.payment_ready(invoice))
             self.assertFalse(live_cart.all_domains_confirmed(invoice.order))
             self.assertEqual(Domain.objects.count(),2)
@@ -389,3 +402,4 @@ class RegistrarLaunchTests(TestCase):
             self.assertEqual(renew.advance(inv.pk),"processed")
             d.refresh_from_db();self.assertEqual(d.expiry_date,now+relativedelta(years=2))
             self.assertEqual(renew.advance(inv.pk),"held");self.supplier.renew.assert_called_once()
+

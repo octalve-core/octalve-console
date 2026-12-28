@@ -212,7 +212,7 @@ def rotate_connection(request, connection_id):
         old=IntegrationCredentialVersion.objects.select_for_update().get(connection=row,version=row.current_version,revoked_at__isnull=True)
         # Do not allow a fresh MFA rotation to silently bless a substituted
         # hosting destination. The old AEAD must authenticate it first.
-        if row.adapter_key in ("directadmin","cpanel-whm"):
+        if row.adapter_key in ("directadmin","cpanel-whm","namecheap","opensrs","digitalocean","hetzner","vultr"):
             unseal_version(old)
         encrypted=seal(row.adapter_key,row.pk,next_version,secrets,
             public_settings=row.public_settings,environment=row.environment)
@@ -256,3 +256,4 @@ def _disarm_hosting_supplier(row):
         suppliers=Provider.objects.filter(config__hosting_vault_connection_id=str(row.pk))
         ProviderPackage.objects.filter(provider__in=suppliers).update(is_active=False)
         suppliers.update(status="inactive")
+

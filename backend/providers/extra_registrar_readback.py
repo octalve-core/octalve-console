@@ -6,7 +6,7 @@ import re
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from xml.etree.ElementTree import ParseError
+from xml.etree.ElementTree import ParseError, Element, SubElement, tostring
 import requests
 from django.views.decorators.debug import sensitive_variables
 from .connection_verification import ProviderReadbackFailed
@@ -24,7 +24,7 @@ BALANCE_COMMAND = b'''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE OPS_envelope SYSTEM "ops.dtd">
 <OPS_envelope><header><version>0.9</version></header><body><data_block><dt_assoc>
 <item key="protocol">XCP</item><item key="action">GET_BALANCE</item>
-<item key="object">BALANCE</item><item key="registrant_ip"/>
+<item key="object">DOMAIN</item>
 </dt_assoc></data_block></body></OPS_envelope>'''
 
 
@@ -74,15 +74,85 @@ def _items(node):
     return result
 
 
-def _opensrs(root):
+def _opensrs_attributes(root):
     if root.tag != "OPS_envelope":
         raise ProviderReadbackFailed()
     items = _items(root.find("./body/data_block/dt_assoc"))
     if (items["is_success"].text != "1" or items["response_code"].text != "200"
-            or (items["object"].text or "").lower() != "balance"):
+            or (items["object"].text or "").lower() != "domain"
+            or (items["action"].text or "").lower() != "reply"):
         raise ProviderReadbackFailed()
-    attributes = _items(items["attributes"].find("dt_assoc"))
+    return _items(items["attributes"].find("dt_assoc"))
+
+
+def _opensrs(root):
+    attributes = _opensrs_attributes(root)
     return _amount(attributes["balance"].text) > _amount(attributes["hold_balance"].text)
+
+
+@sensitive_variables("secret", "key", "signature")
+def _opensrs_headers(user, secret, payload):
+    if (not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", user)
+            or not isinstance(secret, str) or not 12 <= len(secret) <= 4096):
+        raise ProviderReadbackFailed()
+    key = secret.encode("utf-8")
+    signature = hashlib.md5(hashlib.md5(payload + key).hexdigest().encode() + key).hexdigest()
+    return {"Content-Type": "text/xml", "X-Username": user, "X-Signature": signature}
+
+
+def _opensrs_price_command(domain, operation):
+    # Fixed read-only XCP command; serializer escapes all data.
+    root = Element("OPS_envelope")
+    SubElement(SubElement(root, "header"), "version").text = "0.9"
+    assoc = SubElement(SubElement(SubElement(root, "body"), "data_block"), "dt_assoc")
+    for key, value in (("protocol", "XCP"), ("action", "GET_PRICE"), ("object", "DOMAIN")):
+        SubElement(assoc, "item", key=key).text = value
+    attributes = SubElement(SubElement(assoc, "item", key="attributes"), "dt_assoc")
+    for key, value in (("domain", domain), ("period", "1"), ("reg_type", operation)):
+        SubElement(attributes, "item", key=key).text = value
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE OPS_envelope SYSTEM "ops.dtd">\n' + tostring(root, encoding="utf-8")
+
+
+@sensitive_variables("secret", "session", "response", "headers", "root")
+def opensrs_price_inventory(public, secret, domain, *, session_factory=None):
+    """Read exact one-year account prices; never submit a domain order.
+
+    OpenSRS bills reseller accounts in USD (payment terms). GET_PRICE is not
+    availability or execution evidence; only the merchant draft may use it.
+    """
+    if not isinstance(domain, str) or len(domain) > 253 or not re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,63}", domain):
+        raise ProviderReadbackFailed()
+    session = (session_factory or requests.Session)()
+    session.trust_env = False
+    session.headers.clear()
+    prices = {"currency": "USD"}
+    try:
+        for operation, wire in (("registration", "new"), ("renewal", "renewal"), ("transfer", "transfer")):
+            payload = _opensrs_price_command(domain, wire)
+            headers = _opensrs_headers(public["reseller_username"], secret, payload)
+            with session.post(OPENSRS["live"], data=payload, headers=headers, timeout=(3, 8),
+                              verify=True, allow_redirects=False, stream=True) as response:
+                root = _xml(response)
+            # A supplier can reject an unsupported transfer; preserve evidenced
+            # registration and renewal rather than inventing its transfer price.
+            try:
+                attrs = _opensrs_attributes(root)
+            except (ProviderReadbackFailed, KeyError):
+                if operation == "transfer":
+                    continue
+                raise
+            if "is_registry_premium" in attrs or "registry_premium_group" in attrs:
+                raise ProviderReadbackFailed()
+            amount = _amount(attrs["price"].text)
+            if amount <= 0:
+                raise ProviderReadbackFailed()
+            prices[operation + "_cost"] = str(amount)
+        return prices
+    except (requests.RequestException, ValueError, TypeError, KeyError, InvalidOperation, DefusedXmlException, ParseError):
+        raise ProviderReadbackFailed() from None
+    finally:
+        session.close()
 
 
 @sensitive_variables("secret", "session", "response", "root", "headers", "params", "signature")
@@ -104,13 +174,8 @@ def verify_registrar_access(adapter, public, secret, environment, *, session_fac
             with session.get(NAMECHEAP[environment], params=params, **options) as response:
                 funded = _namecheap(_xml(response))
         elif adapter == "opensrs":
-            user = public["reseller_username"]
-            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", user):
-                raise ProviderReadbackFailed()
             # OpenSRS mandates this legacy wire signature; vault encryption is unchanged.
-            key = secret.encode("utf-8")
-            signature = hashlib.md5(hashlib.md5(BALANCE_COMMAND + key).hexdigest().encode() + key).hexdigest()
-            headers = {"Content-Type": "text/xml", "X-Username": user, "X-Signature": signature}
+            headers = _opensrs_headers(public["reseller_username"], secret, BALANCE_COMMAND)
             with session.post(OPENSRS[environment], data=BALANCE_COMMAND, headers=headers, **options) as response:
                 funded = _opensrs(_xml(response))
         else:
@@ -210,3 +275,4 @@ def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None)
         raise ProviderReadbackFailed() from None
     finally:
         session.close()
+
