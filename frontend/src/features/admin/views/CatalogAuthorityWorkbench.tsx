@@ -169,7 +169,7 @@ export function CatalogAuthorityWorkbench() {
         </div><AdminCatalogIntro/>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-console-line bg-white p-4">
           <p className="text-sm text-console-muted">Domain registration, renewal and transfer prices are managed by extension.</p>
-          <Link href="/admin/settings/domain-pricing" className="text-sm font-medium text-console-primary">Domain TLD pricing</Link>
+          <Link href="/admin/domain-pricing" className="text-sm font-medium text-console-primary">Domain TLD pricing</Link>
         </div>
         <CatalogWorkspaceNavigation active={section} onSelect={selectSection}/>
         {loading?<div role="status" className="rounded-xl border border-console-line bg-white p-5 text-sm text-console-muted">Loading catalogue records…</div>:null}

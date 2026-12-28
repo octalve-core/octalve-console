@@ -20,7 +20,7 @@ from providers.connection_views import VaultMutationThrottle
 from audit.models import AuditLog
 from .models import TLDPricing
 
-TERMS = ("1", "2", "5", "10")
+TERMS = ("1", "2", "3", "5", "10")
 TLD_RE = re.compile(r"^\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?){0,2}$")
 MONEY_RE = re.compile(r"^(?:0|[1-9][0-9]{0,7})\.[0-9]{2}$")
 PUBLICATION_NUMBER_RE = re.compile(r"(?:[0-9]{1,8}|[0-9]{1,3}(?:,[0-9]{3}){1,2})(?:\.[0-9]{1,2})?")
@@ -47,9 +47,9 @@ def _money(value, *, optional=False):
 
 
 def _matrix(value):
-    if not isinstance(value, dict) or set(value) != set(TERMS):
-        raise ValidationError({"prices": "Supply exact 1, 2, 5 and 10-year amounts. Use null for unsupported terms."})
-    parsed = {term: _money(value[term], optional=term != "1") for term in TERMS}
+    if not isinstance(value, dict) or set(value) not in (set(TERMS), set(TERMS) - {"3"}):
+        raise ValidationError({"prices": "Supply 1, 2, 3, 5 and 10-year amounts. Use null for unsupported terms."})
+    parsed = {term: _money(value.get(term), optional=term != "1") for term in TERMS}
     prior = Decimal("0.00")
     for term in TERMS:
         amount = parsed[term]
@@ -82,6 +82,8 @@ def rate_card_draft(row):
         "published_prices": {"registration": str(row.register_price), "renewal": str(row.renewal_price), "transfer": str(row.transfer_price)} if row.status == "active" else None,
         "published_registrar": metadata.get("published_registrar") if row.status == "active" else None,
         "supplier_import": metadata.get("supplier_import_v1"),
+        "markup_rule": saved.get("markup_rule"),
+        "published_supplier_cost": metadata.get("published_registrar_cost_v1") if row.status == "active" else None,
         "registrar_quote_verified": False,
         "checkout_enabled": False,
     }
@@ -104,7 +106,7 @@ def admin_tld_price_cards(request):
     payload = request.data
     expected = {"tld", "description", "registration", "renewal",
                 "transfer_price", "expected_revision", "confirm_password", "totp_code"}
-    if not isinstance(payload, dict) or set(payload) != expected:
+    if not isinstance(payload, dict) or not expected <= payload.keys() or payload.keys() - (expected | {"markup_rule"}):
         raise ValidationError({"detail": "Use the exact approved TLD price fields."})
     tld = payload["tld"]
     if not isinstance(tld, str) or len(tld) > 50 or not TLD_RE.fullmatch(tld):
@@ -120,7 +122,12 @@ def admin_tld_price_cards(request):
         raise PermissionDenied("Account password could not be verified.")
     registration = _matrix(payload["registration"])
     renewal = _matrix(payload["renewal"])
-    transfer = _money(payload["transfer_price"])
+    transfer = Decimal("0.00") if payload["transfer_price"] is None else _money(payload["transfer_price"])
+    markup = payload.get("markup_rule")
+    if markup is not None:
+        if not isinstance(markup, dict) or set(markup) != {"mode", "amount"} or markup["mode"] not in ("percent", "fixed"):
+            raise ValidationError("Invalid individual markup rule.")
+        markup = {"mode": markup["mode"], "amount": str(_publication_number(markup["amount"], "markup", allow_zero=True))}
     # Keep sensitive financial updates atomic with their audit receipt.
     try:
         with transaction.atomic():
@@ -151,6 +158,7 @@ def admin_tld_price_cards(request):
                 "renewal": {k: str(v) if v is not None else None for k, v in renewal.items()},
                 "revision": current + 1, "currency": "NGN",
                 "description": description, "transfer_price": str(transfer),
+                "markup_rule": markup,
             }
             row.metadata = metadata
             row.save()
@@ -158,7 +166,7 @@ def admin_tld_price_cards(request):
                 actor=request.user, action="settings_updated",
                 entity_type="TLDPricing", entity_id=str(row.pk), entity_name=tld,
                 details={"pricing_revision": current + 1, "currency": "NGN",
-                         "status": "inactive_draft", "years": [1,2,5,10],
+                         "status": "inactive_draft", "years": [1,2,3,5,10],
                          "registrar_execution_enabled": False},
             )
             output = rate_card_draft(row)

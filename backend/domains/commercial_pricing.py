@@ -20,7 +20,10 @@ from providers.cloudflare_int01 import CloudflareINT01Denied
 from providers.connection_models import IntegrationConnection, IntegrationCredentialVersion
 from providers.connection_stepup import assert_admin, check_mutation
 from providers.connection_views import VaultMutationThrottle
-from providers.connection_vault import VaultUnavailable
+from providers.connection_vault import VaultUnavailable, unseal_version
+from providers.connection_audit import verify_chain
+from providers.extra_registrar_readback import namecheap_price_inventory
+from providers.connection_verification import ProviderReadbackFailed
 from providers.registrar_live_policy import identity, ready, token
 from providers.registrar_names import require_standard_domain
 from providers.resellerclub_live import ResellerClubUnavailable
@@ -108,13 +111,19 @@ def bulk_tld_import(request):
         raise ValidationError("Import one to three standard extensions per request.")
     try:
         row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft",
-                                                  adapter_key__in=LIVE_AVAILABILITY_ADAPTERS)
+                                                  adapter_key__in=tuple(LIVE_AVAILABILITY_ADAPTERS) + ("namecheap",))
         domains = {}
         for item in samples:
             if not isinstance(item, dict) or set(item) != {"domain", "expected_revision"} or type(item["expected_revision"]) is not int or item["expected_revision"] < 0:
                 raise ValidationError("Invalid sample or revision.")
-            domain = require_standard_domain(item["domain"], row.adapter_key)
-            tld = "." + domain.rsplit(".", 1)[1]
+            if row.adapter_key == "namecheap" and isinstance(item["domain"], str) and item["domain"].startswith("."):
+                from providers.registrar_names import STANDARD_TLDS
+                tld = item["domain"]
+                if tld not in {"." + suffix for suffix in STANDARD_TLDS}:
+                    raise ValidationError("Unsupported standard extension.")
+            else:
+                domain = require_standard_domain(item["domain"], row.adapter_key)
+                tld = "." + domain.rsplit(".", 1)[1]
             if tld in domains:
                 raise ValidationError("Use one sample per extension.")
             domains[tld] = item
@@ -131,23 +140,32 @@ def bulk_tld_import(request):
         raise VaultUnavailable()
     check_mutation(request.user, data["confirm_password"], data["totp_code"])
     snapshot = identity(row)
+    def pricing_token(connection):
+        if connection.adapter_key != "namecheap":
+            return token(connection)
+        verify_chain(connection)
+        version = IntegrationCredentialVersion.objects.get(connection=connection, version=connection.current_version, revoked_at__isnull=True)
+        return unseal_version(version)["api_key"]
     try:
-        secret = token(row)
+        secret = pricing_token(row)
     except (IntegrationCredentialVersion.DoesNotExist, KeyError):
         raise VaultUnavailable() from None
-    credentials = {"api_key" if row.adapter_key == "resellerclub" else "api_token": secret}
-    query = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key]
+    credentials = {"api_key" if row.adapter_key in ("resellerclub", "namecheap") else "api_token": secret}
     try:
         # The adapters are fixed-origin, read-only and bounded. No database work
         # happens inside the threads; each supplier request owns its own session.
         with ThreadPoolExecutor(max_workers=3) as executor:
-            quotes = list(executor.map(lambda item: query(row, credentials, item["domain"]), domains.values()))
-    except (CloudflareINT01Denied, ResellerClubUnavailable, VaultUnavailable):
+            if row.adapter_key == "namecheap":
+                quotes = list(executor.map(lambda tld: namecheap_price_inventory(row.public_settings, secret, tld), domains))
+            else:
+                query = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key]
+                quotes = list(executor.map(lambda item: query(row, credentials, item["domain"]), domains.values()))
+    except (CloudflareINT01Denied, ResellerClubUnavailable, VaultUnavailable, ProviderReadbackFailed):
         raise ValidationError("Supplier quote could not be verified. No drafts were changed.") from None
     prepared = []
     for (tld, item), quote in zip(domains.items(), quotes):
-        if quote.get("registrable") is not True or quote.get("currency") != currency:
-            raise ValidationError(f"{tld}: use an available standard name and matching supplier currency. No drafts were changed.")
+        if (row.adapter_key != "namecheap" and quote.get("registrable") is not True) or quote.get("currency") != currency:
+            raise ValidationError(f"{tld}: supplier pricing or currency did not match. No drafts were changed.")
         costs = {operation: _publication_number(quote[operation+"_cost"], "supplier cost") for operation in
                  ("registration", "renewal", "transfer") if operation+"_cost" in quote}
         if not {"registration", "renewal"} <= costs.keys():
@@ -159,7 +177,7 @@ def bulk_tld_import(request):
             current = IntegrationConnection.objects.select_for_update().get(pk=row.pk)
             if identity(current) != snapshot or read_rule("domains", lock=True) != rule:
                 return Response({"detail": "Registrar credentials or markup changed. Refresh."}, status=409, headers=HEADERS)
-            token(current)
+            pricing_token(current)
             locked = {r.tld: r for r in TLDPricing.objects.select_for_update().filter(tld__in=domains).order_by("tld")}
             for tld, item, _, _ in prepared:
                 if (rate_card_draft(locked[tld])["revision"] if tld in locked else 0) != item["expected_revision"]:
@@ -176,7 +194,7 @@ def bulk_tld_import(request):
                             "policy": rule, "connection_id": str(row.pk), "credential_version": row.current_version,
                             "sample": item["domain"], "checked_at": timezone.now().isoformat()}
                 metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": card.description or "",
-                    **{op: {"1": str(prices[op]), "2": None, "5": None, "10": None} for op in ("registration", "renewal")},
+                    **{op: {"1": str(prices[op]), "2": None, "3": None, "5": None, "10": None} for op in ("registration", "renewal")},
                     "transfer_price": str(transfer)}
                 metadata["supplier_import_v1"] = evidence
                 card.metadata = metadata

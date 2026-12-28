@@ -106,3 +106,15 @@ class ExtraRegistrarReadbackTests(SimpleTestCase):
             with self.assertRaises(ProviderReadbackFailed):
                 verify_registrar_access("namecheap", {"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", "live", session_factory=lambda: session)
             session.close.assert_called_once()
+
+    def test_namecheap_price_inventory_only_reads_requested_one_year_rates(self):
+        from providers.extra_registrar_readback import namecheap_price_inventory
+        raw = b'''<ApiResponse Status="OK"><CommandResponse Type="namecheap.users.getPricing"><UserGetPricingResult><ProductType Name="DOMAIN"><ProductCategory Name="REGISTER"><Product Name="com"><Price Duration="1" DurationType="YEAR" Price="10.00" Currency="USD"/><Price Duration="2" DurationType="YEAR" Price="9.00" Currency="USD"/></Product></ProductCategory><ProductCategory Name="RENEW"><Product Name="com"><Price Duration="1" DurationType="YEAR" Price="12.00" Currency="USD"/></Product></ProductCategory></ProductType></UserGetPricingResult></CommandResponse></ApiResponse>'''
+        session = self.session("get", raw)
+        result = namecheap_price_inventory({"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", ".com", session_factory=lambda: session)
+        self.assertEqual(result, {"currency": "USD", "registration_cost": "10.00", "renewal_cost": "12.00"})
+        self.assertEqual(session.get.call_args.kwargs["params"]["Command"], "namecheap.users.getPricing")
+        self.assertEqual(session.get.call_args.kwargs["params"]["ProductName"], "COM")
+        self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
+        with self.assertRaises(ProviderReadbackFailed):
+            namecheap_price_inventory({"api_username": "merchant", "client_ip": "8.8.8.8"}, "fixture-token-1234", ".net", session_factory=lambda: self.session("get", raw))

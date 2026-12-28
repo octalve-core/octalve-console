@@ -9,4 +9,4 @@ export function formatDomainPrice(amount:string,currency:string|null){
   catch{return `NGN ${value.toLocaleString("en-NG")}`;}
 }
 
-export type PublishedDomainPrice = {tld:string; registration_price:string; renewal_price:string};
+export type PublishedDomainPrice = {tld:string; registration_price:string; renewal_price:string;transfer_price?:string|null};

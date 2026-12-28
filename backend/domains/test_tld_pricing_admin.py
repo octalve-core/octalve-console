@@ -217,3 +217,33 @@ class TLDPriceSettingsTests(TestCase):
             self.assertEqual(new.renewal_price, Decimal("21600.00"))
         self.client.force_authenticate(user=self.client_user)
         self.assertEqual(self.client.get(rule_url).status_code, 403)
+
+    def test_three_year_draft_and_individual_markup_stay_private(self):
+        values = payload()
+        values["registration"]["3"] = "42000.00"
+        values["renewal"]["3"] = "49000.00"
+        values["markup_rule"] = {"mode": "fixed", "amount": "1000.00"}
+        values["transfer_price"] = None
+        result = self.client.post(URL, values, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["registration"]["3"], "42000.00")
+        self.assertEqual(result.data["markup_rule"], values["markup_rule"])
+        self.assertEqual(result.data["transfer_price"], "0.00")
+        self.assertEqual(TLDPricing.objects.get(tld=".com.ng").status, "inactive")
+
+    def test_namecheap_import_never_publishes_or_charges(self):
+        row = IntegrationConnection.objects.create(adapter_key="namecheap", label="Pricing inventory",
+            environment="live", state="draft", current_version=1, created_by=self.owner)
+        IntegrationCredentialVersion.objects.create(connection=row, version=1, key_id="v1", ciphertext="synthetic")
+        request = {"connection_id": str(row.pk), "samples": [{"domain": ".com", "expected_revision": 0}],
+            "policy_revision": 0, "supplier_currency": "USD", "ngn_per_supplier_unit": "1500",
+            "confirm_password": PASSWORD, "totp_code": "123456"}
+        with patch("domains.commercial_pricing.ready", return_value=True), patch("domains.commercial_pricing.check_mutation"), patch("domains.commercial_pricing.verify_chain"), patch("domains.commercial_pricing.unseal_version", return_value={"api_key": "synthetic"}), patch("domains.commercial_pricing.namecheap_price_inventory", return_value={"currency": "USD", "registration_cost": "10.00", "renewal_cost": "12.00"}):
+            result = self.client.post(URL + "import/", request, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertFalse(result.data["published"])
+        saved = TLDPricing.objects.get(tld=".com")
+        self.assertEqual(saved.status, "inactive")
+        self.assertEqual(saved.register_price, Decimal("15000.00"))
+        self.assertIsNone(saved.metadata["period_pricing_v1"]["registration"]["3"])
+        self.assertNotIn("published_registrar", saved.metadata)
