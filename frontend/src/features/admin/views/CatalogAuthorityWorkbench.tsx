@@ -108,7 +108,7 @@ export function CatalogAuthorityWorkbench() {
   function useExistingPlan(id:string) {
     setRevisionPlan(id);
     const plan=plans.find(p=>String(p.id)===id);
-    if(!plan){setSlug("");return;}
+    if(!plan){setSlug("");setProviderId("");setPackageId("");return;}
     setSelectedProduct(String(plan.product));setName(plan.name);setSlug(plan.slug||"");setDescription(plan.description||"");
     setCurrency(plan.currency);setPopular(plan.is_popular);
     setFeatures((plan.features||[]).map(f=>f.value?`${f.label}: ${f.value}`:f.label).join("\n"));
@@ -119,7 +119,7 @@ export function CatalogAuthorityWorkbench() {
     setCycles(existing.length?existing:[blankCycle()]);
     const mapping=mappings.find(m=>m.plan===plan.id&&m.is_active);
     const pkg=mapping ? packages.find(p=>p.provider===mapping.provider_id&&p.provider_package_id===mapping.provider_package_id) : undefined;
-    if(pkg){setProviderId(String(pkg.provider));setPackageId(String(pkg.id));}
+    if(pkg){setProviderId(String(pkg.provider));setPackageId(String(pkg.id));}else{setProviderId("");setPackageId("");}
   }
   function editCycle(index:number,key:keyof Cycle,value:string|boolean) {
     setCycles(old=>old.map((c,i)=>i===index?{...c,[key]:value}:c));

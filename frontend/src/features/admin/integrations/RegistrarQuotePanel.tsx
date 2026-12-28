@@ -39,8 +39,8 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
  }
  function check(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(working)return;
-  const domain=String(new FormData(event.currentTarget).get("domain")||"").trim().toLowerCase();
-  if(publication&&domain.slice(domain.indexOf("."))!==publication.tld){setError("Enter a sample domain matching "+publication.tld+".");return;}
+  const domain=publication?.tld??String(new FormData(event.currentTarget).get("domain")||"").trim().toLowerCase();
+  
   setError("");setPending({action:"check",domain});
  }
  function publish(event:FormEvent<HTMLFormElement>){
@@ -55,7 +55,7 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
    if(pending.action==="check"){
     const domain=pending.domain;
     const response=await api.post<Quote>("/providers/connections/"+encodeURIComponent(connectionId)+"/registrar-quote/",{domain,...auth});
-    if(response.verified!==true||response.domain!==domain||response.checkout_enabled!==false||response.registration_enabled!==false||response.execution_enabled!==false||response.quote_is_retail_offer!==false||response.supplier_price_only!==true||response.availability?.name!==domain||typeof response.availability.registrable!=="boolean")throw Error("Unexpected registrar response");
+    if(response.verified!==true||(publication?!response.domain.endsWith(publication.tld):response.domain!==domain)||response.checkout_enabled!==false||response.registration_enabled!==false||response.execution_enabled!==false||response.quote_is_retail_offer!==false||response.supplier_price_only!==true||response.availability?.name!==response.domain||typeof response.availability.registrable!=="boolean")throw Error("Unexpected registrar response");
     setResult(response);setValues(publication?.prices??{registration:"",renewal:"",transfer:""});setFx(publication?.fx??"");
    }else if(publication){
     const pricing=pending.action==="publish"?{supplier_quote:result?.supplier_quote,pricing_mode:pricingMode,registration:values.registration,renewal:values.renewal,...(result?.availability.transfer_cost?{transfer:values.transfer}:{}),ngn_per_supplier_unit:fx}:{};
@@ -73,15 +73,15 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
    Retrieve current supplier costs before publishing your retail prices.
   </p>
   <form onSubmit={check} className="space-y-3" autoComplete="off">
-   <label className="block text-xs">Domain to check
+   {publication?<p className="text-xs text-console-muted">Check current standard pricing for {publication.tld}. No domain will be purchased.</p>:<label className="block text-xs">Domain to check
     <input type="text" name="domain" required maxLength={253} placeholder={publication?"available-name"+publication.tld:"candidate-example.com"} spellCheck={false} autoCapitalize="off" autoComplete="off" className={inputStyle}/>
-   </label>
+   </label>}
    <button type="submit" disabled={working} className="min-h-11 w-full rounded-lg bg-console-primary px-3 py-2 text-xs font-medium text-white disabled:opacity-50">
     {working?"Checking supplier…":"Check supplier price"}
    </button>
   </form>
   {result?<div role="status" className="space-y-1 rounded-lg bg-slate-50 p-3 text-xs">
-   <p className="font-medium">{result.domain}: {result.availability.registrable?"Available for registration at supplier":"Not registrable through provider"}</p>
+   <p className="font-medium">{publication?publication.tld:result.domain}: {result.availability.registrable?"Standard supplier quote retrieved":"Supplier quote unavailable"}</p>
    {result.availability.registrable?<div className="grid gap-2 sm:grid-cols-3">{operations.map(operation=><div key={operation} className="rounded-lg border border-console-line bg-white p-3"><p className="capitalize text-console-muted">{operation}</p><p className="mt-1 text-base font-medium">{result.availability.currency} {result.availability[operation==="registration"?"registration_cost":operation==="renewal"?"renewal_cost":"transfer_cost"]}</p></div>)}</div>
    :<p>Provider reason: {result.availability.reason||"Not available"}</p>}
    <p className="text-console-muted">Quote valid for five minutes.</p>

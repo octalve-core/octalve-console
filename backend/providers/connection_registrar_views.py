@@ -19,7 +19,7 @@ from catalog.permissions import InternalSupplierAuthority
 from .cloudflare_int01 import CloudflareINT01, CloudflareINT01Denied, FixedCloudflareTransport, require_domain
 from .connection_audit import verify_chain
 from .resellerclub_live import ResellerClub,ResellerClubUnavailable
-from .registrar_names import require_standard_domain
+from .registrar_names import require_standard_domain, standard_pricing_candidate
 from .connection_models import IntegrationConnection, IntegrationCredentialVersion
 from .connection_stepup import assert_admin, check_mutation
 from .connection_views import VaultMutationThrottle, connection_database_qualified
@@ -51,7 +51,7 @@ def live_registrar_quote(request, connection_id):
         raise VaultUnavailable()
 
     try:
-        domain = require_standard_domain(request.data["domain"])
+        domain = standard_pricing_candidate(request.data["domain"])
     except CloudflareINT01Denied:
         raise ValidationError({"domain": "Only a reviewed standard lowercase domain is supported."}) from None
 

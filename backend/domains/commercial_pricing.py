@@ -25,7 +25,7 @@ from providers.connection_audit import verify_chain
 from providers.extra_registrar_readback import namecheap_price_inventory
 from providers.connection_verification import ProviderReadbackFailed
 from providers.registrar_live_policy import identity, ready, token
-from providers.registrar_names import require_standard_domain
+from providers.registrar_names import standard_pricing_candidate
 from providers.resellerclub_live import ResellerClubUnavailable
 from settings_registry.models import Setting, SettingGroup
 from .models import TLDPricing
@@ -122,7 +122,8 @@ def bulk_tld_import(request):
                 if tld not in {"." + suffix for suffix in STANDARD_TLDS}:
                     raise ValidationError("Unsupported standard extension.")
             else:
-                domain = require_standard_domain(item["domain"], row.adapter_key)
+                domain = standard_pricing_candidate(item["domain"], row.adapter_key)
+                item = {**item, "domain": domain}
                 tld = "." + domain.rsplit(".", 1)[1]
             if tld in domains:
                 raise ValidationError("Use one sample per extension.")
@@ -185,17 +186,23 @@ def bulk_tld_import(request):
             results = []
             for tld, item, costs, prices in prepared:
                 card = locked.get(tld) or TLDPricing(tld=tld, status="inactive")
+                metadata = dict(card.metadata or {})
+                previous = metadata.get("period_pricing_v1") or {}
+                individual = previous.get("markup_rule")
+                effective_rule = {**rule, **individual} if isinstance(individual, dict) else rule
+                prices = {key: retail_price(value * fx, effective_rule) for key, value in costs.items()}
                 transfer = prices.get("transfer", Decimal("0.00"))
                 if card.status != "active":
                     card.register_price, card.renewal_price, card.transfer_price = prices["registration"], prices["renewal"], transfer
-                metadata = dict(card.metadata or {})
                 revision = item["expected_revision"] + 1
                 evidence = {"supplier_currency": currency, "ngn_per_unit": str(fx), "costs": {k: str(v) for k,v in costs.items()},
-                            "policy": rule, "connection_id": str(row.pk), "credential_version": row.current_version,
+                            "policy": effective_rule, "connection_id": str(row.pk), "credential_version": row.current_version,
                             "sample": item["domain"], "checked_at": timezone.now().isoformat()}
-                metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": card.description or "",
-                    **{op: {"1": str(prices[op]), "2": None, "3": None, "5": None, "10": None} for op in ("registration", "renewal")},
-                    "transfer_price": str(transfer)}
+                prior_evidence = metadata.get("supplier_import_v1") or {}
+                same_supplier = prior_evidence.get("connection_id") == str(row.pk) and prior_evidence.get("credential_version") == row.current_version
+                metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": previous.get("description", card.description) or "",
+                    **{op: {"1": str(prices[op]), **{term: (previous.get(op, {}).get(term) if same_supplier else None) for term in ("2", "3", "5", "10")}} for op in ("registration", "renewal")},
+                    "transfer_price": str(transfer), "markup_rule": individual}
                 metadata["supplier_import_v1"] = evidence
                 card.metadata = metadata
                 card.save()

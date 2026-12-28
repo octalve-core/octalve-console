@@ -26,21 +26,23 @@ export function CatalogPlansTab(p:Props){
  const [globalRule,setGlobalRule]=useState<MarkupRule|null>(null);
  const [mode,setMode]=useState<"percent"|"fixed">("percent");
  const selected=p.packages.find(x=>String(x.id)===p.packageId);
+ const hostingProducts=p.products.filter(product=>["shared_hosting","wordpress_hosting"].includes(product.product_type));
+ const hostingPlans=p.plans.filter(plan=>hostingProducts.some(product=>product.id===plan.product));
  const preview=p.features.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
  function wholesale(cycle:Cycle){const value=selected?.pricing?.cycles?.[cycle.cycle_key];return selected?.pricing?.currency===p.currency&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;}
  function calculated(cycle:Cycle){const cost=wholesale(cycle),n=Number(markup);if(cost===null||!markup.trim()||!Number.isFinite(n)||n<0)return null;const price=mode==="percent"?cost*(1+n/100):cost+n;return Number.isFinite(price)&&price>0&&price<=99999999.99?(Math.ceil(price*100)/100).toFixed(2):null;}
  const availableKeys=periods.filter(item=>!p.cycles.some(c=>c.cycle_key===item.key));
  return <div className="space-y-5">
   <div><h2 className="text-xl font-medium tracking-tight text-console-ink">Build a hosting plan</h2>
-   <p className="mt-1 text-sm text-console-muted">Prepare an unpublished offer with a validated supplier package, clear features and reviewed recurring prices.</p>
+   <p className="mt-1 text-sm text-console-muted">Prepare shared or WordPress hosting offers using their verified supplier package. Other product types remain in Products until their fulfilment adapters are qualified.</p>
   </div>
   <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(340px,1fr)]">
    <div className="min-w-0 space-y-5">
     <Panel>
      <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="flex items-center gap-2 text-base font-medium text-console-ink"><Package aria-hidden="true" className="h-5 w-5 text-console-primary"/>Plan identity & supplier mapping</h3><p className="mt-1 text-xs text-console-muted">Customer identity stays separate from supplier fulfilment settings.</p></div><StatusBadge tone="warning">Unpublished editing</StatusBadge></div>
      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-      <Field label="Revise published plan"><select className={field} value={p.revisionPlan} onChange={e=>p.onRevision(e.target.value)}><option value="">Create new plan</option>{p.plans.map(plan=><option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></Field>
-      <Field label="Octalve product"><select className={field} value={p.selectedProduct} onChange={e=>p.setSelectedProduct(e.target.value)}><option value="">Choose product</option>{p.products.map(product=><option key={product.id} value={product.id}>{product.name} · {product.status}</option>)}</select></Field>
+      <Field label="Revise published plan"><select className={field} value={p.revisionPlan} onChange={e=>p.onRevision(e.target.value)}><option value="">Create new plan</option>{hostingPlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></Field>
+      <Field label="Octalve product"><select className={field} value={p.selectedProduct} onChange={e=>p.setSelectedProduct(e.target.value)}><option value="">Choose product</option>{hostingProducts.map(product=><option key={product.id} value={product.id}>{product.name} · {product.status}</option>)}</select></Field>
       <Field label="Approved supplier inventory"><select className={field} value={p.packageId} onChange={e=>p.setPackageId(e.target.value)}><option value="">Select approved supplier package</option>{p.packages.filter(item=>item.is_active).map(item=><option key={item.id} value={item.id}>{item.provider_name} · {item.name}</option>)}</select></Field>
       <Field label="Retail plan name"><input className={field} value={p.name} onChange={e=>p.setName(e.target.value)} maxLength={100} placeholder="Octalve Business"/></Field>
       <Field label="Public plan URL slug"><input className={field} value={p.slug} onChange={e=>p.setSlug(e.target.value.toLowerCase())} maxLength={100} placeholder="octalve-business" pattern="[a-z0-9]+(-[a-z0-9]+)*" disabled={Boolean(p.revisionPlan)}/></Field>
@@ -71,7 +73,7 @@ export function CatalogPlansTab(p:Props){
      <button type="button" disabled={!availableKeys.length} onClick={p.onAdd} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-console-line px-4 py-2 text-xs font-medium disabled:opacity-50"><Plus className="h-4 w-4" aria-hidden="true"/>Add billing period</button>
     </Panel>
     <Panel><h3 className="text-base font-medium text-console-ink">Save commercial draft</h3><p className="mt-2 text-sm leading-6 text-console-muted">Saving records the proposed offer privately. Publication requires independent supplier, resource, cost and revision approval.</p>
-     <button type="button" onClick={p.onSave} disabled={p.busy} className={primary+" mt-5 w-full"}>Save unpublished draft</button>
+     <button type="button" onClick={p.onSave} disabled={p.busy||!hostingProducts.some(product=>String(product.id)===p.selectedProduct)} className={primary+" mt-5 w-full"}>Save unpublished draft</button>
      <p className="mt-3 flex items-start gap-2 text-xs text-console-muted"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"/>Drafts cannot take payments or provision hosting.</p>
     </Panel>
    </div>

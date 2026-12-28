@@ -200,10 +200,11 @@ class TLDPriceSettingsTests(TestCase):
             existing = TLDPricing.objects.create(tld=".com", status="active", register_price="10000.00",
                 renewal_price="11000.00", transfer_price="12000.00")
             def quote(connection, credentials, domain):
+                self.assertRegex(domain, r"^octalve-price-[a-f0-9]{24}\.(com|org)$")
                 return {"name": domain, "registrable": True, "tier": "standard", "currency": "USD",
                         "registration_cost": "10.00", "renewal_cost": "12.00", "transfer_cost": "11.00"}
-            request = {"connection_id": str(row.pk), "samples": [{"domain": "synthetic-available.com", "expected_revision": 0},
-                {"domain": "synthetic-available.org", "expected_revision": 0}], "policy_revision": 1, "supplier_currency": "USD",
+            request = {"connection_id": str(row.pk), "samples": [{"domain": ".com", "expected_revision": 0},
+                {"domain": ".org", "expected_revision": 0}], "policy_revision": 1, "supplier_currency": "USD",
                 "ngn_per_supplier_unit": "1500", "confirm_password": PASSWORD, "totp_code": "123456"}
             with patch("domains.commercial_pricing.ready", return_value=True), patch("domains.commercial_pricing.token", return_value="synthetic"), patch.dict(LIVE_AVAILABILITY_ADAPTERS, {"resellerclub": quote}):
                 result = self.client.post(URL + "import/", request, format="json")
