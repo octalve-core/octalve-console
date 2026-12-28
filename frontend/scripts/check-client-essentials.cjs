@@ -43,8 +43,10 @@ ensure("features/client/components/ClientDomainSearch.tsx",[
 ]);
 ensure("features/client/components/domain-search/DomainSearchResult.tsx",[
  "value.registrar_connected===true&&value.availability===\"available\"",
- "DomainResultCard","verified&&priced&&value.checkout_enabled","No domain has been reserved"
+ "DomainResultCard","verified&&priced?<AddToCartButton","No domain has been reserved","!value.checkout_enabled"
 ]);
+ensure("features/client/checkout/AddToCartButton.tsx",["await addToCart(item,true)"]);
+ensure("features/client/checkout/CombinedCartCheckout.tsx",["snapshot.checkout_issue","liveRegistrationReadiness"]);
 ensure("features/client/components/domain-search/DomainSearchForm.tsx",["DomainSearchField","onSubmit={onSubmit}"]);
 ensure("components/shared-commerce/DomainCommerce.tsx",["htmlFor={id}","flex min-w-0 items-center gap-2","h-11 min-w-0 flex-1","Unverified","text-white"]);
 const initial=read("features/client/hooks/useClientSummary.ts");
