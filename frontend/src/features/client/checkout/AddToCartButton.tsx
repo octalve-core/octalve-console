@@ -10,7 +10,7 @@ export function AddToCartButton({item,className,onAdded}:{item:CartSelection;cla
   async function add(){
     setMessage("");
     setState("busy");
-    try {await addToCart(item);setState("added");onAdded?.();}
+    try {await addToCart(item,true);setState("added");onAdded?.();}
     catch(reason) {setMessage(reason instanceof Error?reason.message:"Could not add this item. Please retry.");setState("error");}
   }
   return <div className={className}>

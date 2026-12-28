@@ -148,13 +148,11 @@ def priced_line(item, *, verify_domain=False):
 def checkout_issue(items,user=None):
     domains = [item["domain"] for item in items if item["kind"] == "domain"]
     if len(domains) > MAX_CHECKOUT_DOMAINS:
-        return f"Test checkout supports up to {MAX_CHECKOUT_DOMAINS} domains per order. Remove {len(domains) - MAX_CHECKOUT_DOMAINS} domain(s) to continue."
-    live=False
+        return f"Checkout supports up to {MAX_CHECKOUT_DOMAINS} domains per order. Remove {len(domains) - MAX_CHECKOUT_DOMAINS} domain(s) to continue."
     if user and domains:
         from domains.live_registration import checkout_readiness
-        live=all(checkout_readiness(user,name)["available"] for name in domains)
-    if not live and any(not name.endswith(".com") for name in domains):
-        return "Test checkout currently supports .com registrations only. Remove other domain extensions to continue."
+        if not all(checkout_readiness(user,name)["available"] for name in domains):
+            return "Domain checkout is temporarily unavailable. Your cart selections are saved; no payment has been initiated."
     service_domains=[item.get("domain") for item in items if item["kind"]=="service"]
     if any(not name for name in service_domains):
         return "Choose an existing domain or register a new domain for each hosting package."

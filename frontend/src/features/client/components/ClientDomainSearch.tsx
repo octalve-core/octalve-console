@@ -21,15 +21,25 @@ export function ClientDomainSearch({onAdded,discovery=false,showPublishedExtensi
  const searchArea=useRef<HTMLDivElement|null>(null);
  useEffect(()=>{
    if(!showPublishedExtensions)return;
-   const controller=new AbortController();
-   void fetch(`${API_BASE}/storefront/domains/prices/`,{signal:controller.signal,credentials:"omit"})
-     .then(async response=>{
+   let active=true;
+   let controller:AbortController|null=null;
+   async function refresh(){
+     if(!active||document.visibilityState==="hidden"||controller)return;
+     const request=new AbortController();controller=request;
+     try{
+       const response=await fetch(`${API_BASE}/storefront/domains/prices/`,{signal:AbortSignal.any([request.signal,AbortSignal.timeout(12000)]),credentials:"omit",cache:"no-store"});
        if(!response.ok)throw new Error("Catalogue unavailable");
        const data=await response.json() as {currency:string;tlds:PublishedDomainPrice[]};
        if(!Array.isArray(data.tlds)||typeof data.currency!=="string")throw new Error("Catalogue unavailable");
-       if(!controller.signal.aborted)setCatalogue(data);
-     }).catch(()=>{if(!controller.signal.aborted)setCatalogueFailed(true);});
-   return ()=>controller.abort();
+       if(active&&!request.signal.aborted){setCatalogue(data);setCatalogueFailed(false);}
+     }catch{if(active&&!request.signal.aborted){setCatalogue(undefined);setCatalogueFailed(true);}}
+     finally{if(controller===request)controller=null;}
+   }
+   void refresh();
+   const timer=window.setInterval(refresh,60000);
+   window.addEventListener("focus",refresh);
+   document.addEventListener("visibilitychange",refresh);
+   return ()=>{active=false;controller?.abort();window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
  },[showPublishedExtensions]);
  function selectTld(tld:string){setSelected(tld);const base=domain.trim().toLowerCase().replace(/^https?:\/\//,"").split(".")[0];if(base){const name=base+tld;setDomain(name);void lookup(name)}else searchArea.current?.querySelector("input")?.focus();}
  const abort=useRef<AbortController|null>(null);
