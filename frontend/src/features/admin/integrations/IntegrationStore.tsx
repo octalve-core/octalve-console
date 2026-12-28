@@ -14,6 +14,8 @@ export function IntegrationStore(){
  const connectionOverview=useConnectionOverview();
  const [query,setQuery]=useState(""),[category,setCategory]=useState<string>("All");
  const opener=useRef<HTMLAnchorElement|null>(null);
+ const requestedCategory=params.get("category");
+ useEffect(()=>{if(requestedCategory&&categories.some(c=>c===requestedCategory))setCategory(requestedCategory);},[requestedCategory]);
  const slug=params.get("provider"),selected=catalog.find(item=>item.slug===slug);
  useEffect(()=>{if(slug&&!selected)router.replace("/admin/integrations",{scroll:false});},[slug,selected,router]);
  const visible=useMemo(()=>catalog.filter(item=>(category==="All"||category===item.category)&&
@@ -23,7 +25,7 @@ export function IntegrationStore(){
  <DashboardPage eyebrow="Infrastructure" title="Integration Store"
   description="Connect and manage your hosting, domains, DNS, payments, business email, cloud and storage providers.">
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-   <p className="text-sm text-console-muted">Changes to provider accounts require separate approval. {connectionOverview.status==="ready"
+   <p className="text-sm text-console-muted">Connect securely and verify access before enabling supported operations. {connectionOverview.status==="ready"
  ? connectionOverview.connections.filter(c=>c.state==="draft").length+" connections saved for verification."
 : connectionOverview.status==="unavailable"?"Saved connections are temporarily unavailable.":"Checking saved connections…"}</p>
    <div className="flex flex-wrap items-center gap-3">
@@ -61,7 +63,7 @@ export function IntegrationStore(){
      className="grid min-w-0 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">{visible.map(item=><ProviderCard key={item.slug} item={item} overviewStatus={connectionOverview.status} drafts={connectionOverview.connections.filter(c=>c.adapter_key===item.slug)}/>)}</ul>
     :<p role="status" className="p-10 text-center text-sm text-console-muted">No matches. Try another search or category.</p>}
   </section>
-  <p className="mt-4 text-xs text-console-muted">Listed services are not connected automatically. Available actions depend on verified access and provider approval.</p>
+  <p className="mt-4 text-xs text-console-muted">Listed services are not connected automatically. Available actions depend on verified access and configured supplier capabilities.</p>
  </DashboardPage>
  {selected?<ProviderSideSheet key={selected.slug} item={selected} onClose={close} drafts={connectionOverview.connections.filter(c=>c.adapter_key===selected.slug)} draftSchemaAvailable={connectionOverview.supported.has(selected.slug)} overviewStatus={connectionOverview.status} onSaved={connectionOverview.retry}/>:null}
  </DashboardShell>;

@@ -1,6 +1,6 @@
 "use client";
 import {CheckCircle2,Plus,Trash2,ShieldCheck,Package,Info} from "lucide-react";
-import type {ReactNode} from "react";
+import {useState,type ReactNode} from "react";
 import {Panel} from "@/components/design-system/Panel";
 import {StatusBadge} from "@/components/design-system/StatusBadge";
 import type {Cycle,Plan,Product,Package as SupplierPackage} from "./catalogue-types";
@@ -21,8 +21,12 @@ function Field({label,children}:{label:string;children:ReactNode}){
  return <label className="block min-w-0 text-xs font-medium text-console-muted">{label}{children}</label>;
 }
 export function CatalogPlansTab(p:Props){
+ const [markup,setMarkup]=useState("");
+ const [mode,setMode]=useState<"percent"|"fixed">("percent");
  const selected=p.packages.find(x=>String(x.id)===p.packageId);
  const preview=p.features.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ function wholesale(cycle:Cycle){const value=selected?.pricing?.cycles?.[cycle.cycle_key];return selected?.pricing?.currency===p.currency&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;}
+ function calculated(cycle:Cycle){const cost=wholesale(cycle),n=Number(markup);if(cost===null||!markup.trim()||!Number.isFinite(n)||n<0)return null;const price=mode==="percent"?cost*(1+n/100):cost+n;return Number.isFinite(price)&&price>0&&price<=99999999.99?(Math.ceil(price*100)/100).toFixed(2):null;}
  const availableKeys=periods.filter(item=>!p.cycles.some(c=>c.cycle_key===item.key));
  return <div className="space-y-5">
   <div><h2 className="text-xl font-medium tracking-tight text-console-ink">Build a hosting plan</h2>
@@ -52,7 +56,9 @@ export function CatalogPlansTab(p:Props){
    </div>
    <div className="min-w-0 space-y-5">
     <Panel><h3 className="text-base font-medium text-console-ink">Billing cycles & retail pricing</h3><p className="mt-1 text-xs text-console-muted">Use approved commercial terms. Client charges are calculated by Django, not this form.</p>
+     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3"><p className="text-sm font-medium">Markup from verified wholesale costs</p><p className="mt-1 text-xs text-console-muted">Works with cost and retail in the same currency. Apply a common rule, then override each billing period.</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><Field label="Method"><select className={field} value={mode} onChange={e=>setMode(e.target.value==="fixed"?"fixed":"percent")}><option value="percent">Percentage markup</option><option value="fixed">Fixed amount markup</option></select></Field><Field label={mode==="percent"?"Markup (%)":"Markup ("+p.currency+")"}><input className={field} value={markup} inputMode="decimal" onChange={e=>setMarkup(e.target.value)}/></Field></div><button type="button" disabled={!p.cycles.some(c=>calculated(c)!==null)} onClick={()=>p.cycles.forEach((c,i)=>{const value=calculated(c);if(value!==null)p.onCycle(i,"price",value)})} className="mt-3 min-h-10 rounded-lg bg-white px-3 text-xs font-medium text-console-primary disabled:opacity-50">Apply to priced periods</button></div>
      <div className="mt-4 space-y-3">{p.cycles.map((cycle,index)=><fieldset key={index} className="min-w-0 rounded-xl border border-console-line p-4"><legend className="px-2 text-xs font-medium text-console-muted">Billing offer {index+1}</legend>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-console-muted"><span>Wholesale: {wholesale(cycle)===null?"Not available":p.currency+" "+wholesale(cycle)?.toFixed(2)}</span><button type="button" disabled={calculated(cycle)===null} onClick={()=>{const value=calculated(cycle);if(value!==null)p.onCycle(index,"price",value)}} className="font-medium text-console-primary disabled:opacity-50">Apply markup to period</button></div>
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Period"><select className={field} value={cycle.cycle_key} onChange={e=>p.onCycle(index,"cycle_key",e.target.value)}>{periods.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></Field>
        <Field label="Retail price"><input inputMode="decimal" className={field} value={cycle.price} onChange={e=>p.onCycle(index,"price",e.target.value)} placeholder="0.00"/></Field>
        <Field label="Setup fee"><input inputMode="decimal" className={field} value={cycle.setup_fee} onChange={e=>p.onCycle(index,"setup_fee",e.target.value)} placeholder="0.00"/></Field>

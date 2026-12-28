@@ -74,6 +74,31 @@ class TLDPriceSettingsTests(TestCase):
         self.assertEqual(row.status, "inactive")
         self.assertNotIn("published_registrar", row.metadata)
 
+    def test_fixed_markup_includes_transfer_and_rejects_unquoted_transfer(self):
+        self.assertEqual(self.client.post(URL, payload(tld=".org"), format="json").status_code, 200)
+        connection = IntegrationConnection.objects.create(
+            adapter_key="resellerclub", label="Supplier", environment="live",
+            state="draft", current_version=1, created_by=self.owner,
+        )
+        IntegrationCredentialVersion.objects.create(connection=connection, version=1, key_id="v1", ciphertext="synthetic")
+        details = {"actor_id": str(self.owner.pk), "connection_id": str(connection.pk),
+                   "credential_version": 1, "tld": ".org", "currency": "USD",
+                   "registration_cost": "10.00", "renewal_cost": "12.00"}
+        body = {"action": "publish", "tld": ".org", "expected_revision": 1,
+                "confirm_password": PASSWORD, "totp_code": "123456",
+                "ngn_per_supplier_unit": "1500", "pricing_mode": "fixed_markup",
+                "registration": "1000", "renewal": "1200", "transfer": "500"}
+        body["supplier_quote"] = signing.dumps(details, salt=TLD_SUPPLIER_QUOTE_SALT)
+        self.assertEqual(self.client.post(URL + "publication/", body, format="json").status_code, 400)
+        self.assertEqual(TLDPricing.objects.get(tld=".org").status, "inactive")
+        body["supplier_quote"] = signing.dumps({**details, "transfer_cost": "11.00"}, salt=TLD_SUPPLIER_QUOTE_SALT)
+        response = self.client.post(URL + "publication/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        row = TLDPricing.objects.get(tld=".org")
+        self.assertEqual((row.register_price, row.renewal_price, row.transfer_price),
+                         (Decimal("16000.00"), Decimal("19200.00"), Decimal("17000.00")))
+        self.assertEqual(row.metadata["published_registrar_cost_v1"]["transfer_cost"], "11.00")
+
     def test_super_admin_may_save_valid_versioned_prices_without_publication(self):
         res=self.client.post(URL,payload(),format="json")
         self.assertEqual(res.status_code,200,res.data)
