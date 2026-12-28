@@ -81,6 +81,7 @@ def rate_card_draft(row):
         "published_status": row.status,
         "published_prices": {"registration": str(row.register_price), "renewal": str(row.renewal_price), "transfer": str(row.transfer_price)} if row.status == "active" else None,
         "published_registrar": metadata.get("published_registrar") if row.status == "active" else None,
+        "supplier_import": metadata.get("supplier_import_v1"),
         "registrar_quote_verified": False,
         "checkout_enabled": False,
     }
@@ -173,7 +174,7 @@ def publish_tld_price_card(request):
     assert_admin(request.user)
     payload = request.data
     required = {"tld", "expected_revision", "confirm_password", "totp_code", "action"}
-    optional = {"supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal"}
+    optional = {"supplier_quote", "ngn_per_supplier_unit", "pricing_mode", "registration", "renewal", "transfer"}
     if not isinstance(payload, dict) or not required <= payload.keys() or payload.keys() - (required | optional):
         raise ValidationError("Supply the publication fields.")
     action = payload["action"]
@@ -195,15 +196,23 @@ def publish_tld_price_card(request):
         fx = (Decimal(1) if quote["currency"] == "NGN"
               else _publication_number(payload.get("ngn_per_supplier_unit"), "exchange rate"))
         retail = {}
-        for operation in ("registration", "renewal"):
+        operations = ["registration", "renewal"]
+        if "transfer" in payload:
+            if "transfer_cost" not in quote:
+                raise ValidationError("The supplier did not quote a transfer cost.")
+            operations.append("transfer")
+        for operation in operations:
             cost = Decimal(quote[f"{operation}_cost"]) * fx
             if payload.get("pricing_mode") == "fixed":
                 retail[operation] = _publication_number(payload.get(operation), f"{operation} price").quantize(Decimal(".01"))
             elif payload.get("pricing_mode") == "markup":
                 markup = _publication_number(payload.get(operation), f"{operation} markup", allow_zero=True)
                 retail[operation] = _money(str((cost * (1 + markup / 100)).quantize(Decimal(".01"), rounding=ROUND_UP)))
+            elif payload.get("pricing_mode") == "fixed_markup":
+                markup = _publication_number(payload.get(operation), f"{operation} markup", allow_zero=True)
+                retail[operation] = _money(str((cost + markup).quantize(Decimal(".01"), rounding=ROUND_UP)))
             else:
-                raise ValidationError("Choose fixed retail amounts or percentage markup.")
+                raise ValidationError("Choose fixed retail amounts, fixed markup or percentage markup.")
             if retail[operation] < cost:
                 raise ValidationError("Retail price cannot be lower than the converted supplier cost.")
 
@@ -232,7 +241,7 @@ def publish_tld_price_card(request):
             metadata["published_registrar_cost_v1"]={"revision":draft["revision"],"currency":quote["currency"],
                 "registration_cost":quote["registration_cost"],"renewal_cost":quote["renewal_cost"],"ngn_per_unit":str(fx)}
             if "transfer_cost" in quote:
-                transfer=_money(draft.get("transfer_price"))
+                transfer=retail["transfer"] if "transfer" in retail else _money(draft.get("transfer_price"))
                 if transfer<Decimal(quote["transfer_cost"])*fx:
                     raise ValidationError("Transfer price cannot be lower than supplier cost.")
                 metadata["published_registrar_cost_v1"]["transfer_cost"]=quote["transfer_cost"]

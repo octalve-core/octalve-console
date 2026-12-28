@@ -159,11 +159,14 @@ export function CatalogAuthorityWorkbench() {
 
 
   const supplier=packages.find(p=>String(p.id)===packageId);
-  return <DashboardShell role="admin" title="Hosting catalogue" description="Supplier inventory, products, published prices and offers in one workspace.">
-    <DashboardPage eyebrow="Commerce / Hosting catalogue" title="Hosting catalogue"
-      description="Connect approved suppliers, organise hosting products, configure retail offers and publish with confidence.">
+  return <DashboardShell role="admin" title="Hosting Management Centre" description="Supplier inventory, products, published prices and offers in one workspace.">
+    <DashboardPage eyebrow="Commerce / Hosting catalogue" title="Hosting Management Centre"
+      description="Connect hosting suppliers, import packages, configure retail prices and publish customer offers.">
       <div className="space-y-5">
-        <AdminCatalogIntro/>
+        <div className="rounded-2xl bg-slate-950 p-5 text-white sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-medium text-blue-200">Hosting commerce</p><h2 className="mt-2 text-2xl font-medium tracking-tight">Hosting Management Centre</h2><p className="mt-1 text-sm text-slate-300">Manage supplier connections, inventory and customer offers in one place.</p></div><Link href="/admin/integrations?category=Hosting" className="rounded-xl bg-white px-4 py-3 text-sm font-medium text-slate-900">Connect hosting supplier</Link></div>
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Suppliers",providers.length],["Packages",packages.length],["Products",products.length],["Plans",plans.length]].map(([label,value])=><div key={label} className="rounded-xl border border-white/15 bg-white/5 p-3"><p className="text-2xl font-medium tabular-nums">{loading||error?"—":value}</p><p className="text-xs text-slate-300">{label}</p></div>)}</div>
+        </div><AdminCatalogIntro/>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-console-line bg-white p-4">
           <p className="text-sm text-console-muted">Domain registration, renewal and transfer prices are managed by extension.</p>
           <Link href="/admin/settings/domain-pricing" className="text-sm font-medium text-console-primary">Domain TLD pricing</Link>

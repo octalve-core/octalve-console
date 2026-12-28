@@ -74,6 +74,31 @@ class TLDPriceSettingsTests(TestCase):
         self.assertEqual(row.status, "inactive")
         self.assertNotIn("published_registrar", row.metadata)
 
+    def test_fixed_markup_includes_transfer_and_rejects_unquoted_transfer(self):
+        self.assertEqual(self.client.post(URL, payload(tld=".org"), format="json").status_code, 200)
+        connection = IntegrationConnection.objects.create(
+            adapter_key="resellerclub", label="Supplier", environment="live",
+            state="draft", current_version=1, created_by=self.owner,
+        )
+        IntegrationCredentialVersion.objects.create(connection=connection, version=1, key_id="v1", ciphertext="synthetic")
+        details = {"actor_id": str(self.owner.pk), "connection_id": str(connection.pk),
+                   "credential_version": 1, "tld": ".org", "currency": "USD",
+                   "registration_cost": "10.00", "renewal_cost": "12.00"}
+        body = {"action": "publish", "tld": ".org", "expected_revision": 1,
+                "confirm_password": PASSWORD, "totp_code": "123456",
+                "ngn_per_supplier_unit": "1500", "pricing_mode": "fixed_markup",
+                "registration": "1000", "renewal": "1200", "transfer": "500"}
+        body["supplier_quote"] = signing.dumps(details, salt=TLD_SUPPLIER_QUOTE_SALT)
+        self.assertEqual(self.client.post(URL + "publication/", body, format="json").status_code, 400)
+        self.assertEqual(TLDPricing.objects.get(tld=".org").status, "inactive")
+        body["supplier_quote"] = signing.dumps({**details, "transfer_cost": "11.00"}, salt=TLD_SUPPLIER_QUOTE_SALT)
+        response = self.client.post(URL + "publication/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        row = TLDPricing.objects.get(tld=".org")
+        self.assertEqual((row.register_price, row.renewal_price, row.transfer_price),
+                         (Decimal("16000.00"), Decimal("19200.00"), Decimal("17000.00")))
+        self.assertEqual(row.metadata["published_registrar_cost_v1"]["transfer_cost"], "11.00")
+
     def test_super_admin_may_save_valid_versioned_prices_without_publication(self):
         res=self.client.post(URL,payload(),format="json")
         self.assertEqual(res.status_code,200,res.data)
@@ -159,3 +184,36 @@ class TLDPriceSettingsTests(TestCase):
         self.assertEqual(row.register_price, Decimal("10000"))
         self.assertEqual(row.renewal_price, Decimal("11000"))
         self.assertEqual(row.transfer_price, Decimal("12000"))
+
+    def test_persistent_global_markup_and_bulk_draft_import(self):
+        from domains.commercial_pricing import LIVE_AVAILABILITY_ADAPTERS
+        rule_url = "/api/domains/admin/markup/domains/"
+        body = {"mode": "percent", "amount": "20", "currency": "NGN", "expected_revision": 0,
+                "confirm_password": PASSWORD, "totp_code": "123456"}
+        with patch("domains.commercial_pricing.check_mutation"):
+            saved = self.client.post(rule_url, body, format="json")
+            self.assertEqual(saved.status_code, 200, saved.data)
+            self.assertEqual(self.client.get(rule_url).data["revision"], 1)
+            self.assertEqual(self.client.post(rule_url, body, format="json").status_code, 409)
+            row = IntegrationConnection.objects.create(adapter_key="resellerclub", label="Synthetic registrar",
+                environment="live", state="draft", current_version=1, created_by=self.owner)
+            existing = TLDPricing.objects.create(tld=".com", status="active", register_price="10000.00",
+                renewal_price="11000.00", transfer_price="12000.00")
+            def quote(connection, credentials, domain):
+                return {"name": domain, "registrable": True, "tier": "standard", "currency": "USD",
+                        "registration_cost": "10.00", "renewal_cost": "12.00", "transfer_cost": "11.00"}
+            request = {"connection_id": str(row.pk), "samples": [{"domain": "synthetic-available.com", "expected_revision": 0},
+                {"domain": "synthetic-available.org", "expected_revision": 0}], "policy_revision": 1, "supplier_currency": "USD",
+                "ngn_per_supplier_unit": "1500", "confirm_password": PASSWORD, "totp_code": "123456"}
+            with patch("domains.commercial_pricing.ready", return_value=True), patch("domains.commercial_pricing.token", return_value="synthetic"), patch.dict(LIVE_AVAILABILITY_ADAPTERS, {"resellerclub": quote}):
+                result = self.client.post(URL + "import/", request, format="json")
+                self.assertEqual(result.status_code, 200, result.data)
+                self.assertEqual(self.client.post(URL + "import/", request, format="json").status_code, 409)
+            existing.refresh_from_db()
+            self.assertEqual(existing.register_price, Decimal("10000.00"))
+            self.assertEqual(existing.metadata["period_pricing_v1"]["registration"]["1"], "18000.00")
+            new = TLDPricing.objects.get(tld=".org")
+            self.assertEqual(new.status, "inactive")
+            self.assertEqual(new.renewal_price, Decimal("21600.00"))
+        self.client.force_authenticate(user=self.client_user)
+        self.assertEqual(self.client.get(rule_url).status_code, 403)

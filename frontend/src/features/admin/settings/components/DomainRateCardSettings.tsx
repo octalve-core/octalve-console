@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import {useEffect,useState,type FormEvent} from "react";
-import {AlertTriangle,CheckCircle2,RefreshCcw,ShieldCheck} from "lucide-react";
+import {AlertTriangle,CheckCircle2,RefreshCcw,ShieldCheck,Globe,Search,PlugZap} from "lucide-react";
 import {api} from "@/lib/api/client";
 import {readConnectionOverview,type DraftConnection} from "../../integrations/connection-readback";
+import {BulkRegistrarPricing} from "./BulkRegistrarPricing";
 import {RegistrarQuotePanel} from "../../integrations/RegistrarQuotePanel";
 
 type Period="1"|"2"|"5"|"10";
@@ -12,6 +14,7 @@ type RateCard={
  tld:string;description:string;currency:"NGN";registration:Prices;renewal:Prices;
  transfer_price:string;revision:number;updated_at:string;publication:"inactive_draft";
  registrar_quote_verified:false;checkout_enabled:false;
+ published_prices?:{registration:string;renewal:string;transfer:string}|null;
  published_registrar?:{connection_id:string;credential_version:number;revision:number}|null;
 };
 type RateResponse={results:RateCard[];truncated:boolean;currency:"NGN";checkout_enabled:false};
@@ -25,6 +28,7 @@ function blank():RateCard{
 const field="min-h-11 w-full rounded-xl border border-console-line bg-white px-3 py-2 text-sm text-console-ink focus-visible:outline-2 focus-visible:outline-console-primary";
 export function DomainRateCardSettings(){
  const [cards,setCards]=useState<RateCard[]>([]);
+ const [search,setSearch]=useState("");
  const [selected,setSelected]=useState("");
  const [draft,setDraft]=useState<RateCard>(blank);
  const [loading,setLoading]=useState(true);
@@ -35,6 +39,18 @@ export function DomainRateCardSettings(){
  const [registrars,setRegistrars]=useState<DraftConnection[]>([]);
  const [registrarId,setRegistrarId]=useState("");
  const [registrarError,setRegistrarError]=useState("");
+ const [availableTlds,setAvailableTlds]=useState<string[]>([]);
+ const [policyLoading,setPolicyLoading]=useState(false);
+ useEffect(()=>{
+  setAvailableTlds([]);setRegistrarError("");
+  if(!registrarId){setPolicyLoading(false);return;}
+  let active=true;setPolicyLoading(true);
+  void api.get<{supported_tlds:string[]}>("/providers/connections/"+encodeURIComponent(registrarId)+"/registrar-policy/").then(result=>{
+   if(!Array.isArray(result.supported_tlds))throw Error();
+   if(active)setAvailableTlds(result.supported_tlds.filter(t=>typeof t==="string"&&/^\.[a-z0-9]+$/.test(t)));
+  }).catch(()=>{if(active)setRegistrarError("Supplier extension list unavailable.");}).finally(()=>{if(active)setPolicyLoading(false);});
+  return()=>{active=false;};
+ },[registrarId]);
  async function load(prefer?:string){
   setLoading(true);setError("");
   try{
@@ -56,8 +72,8 @@ export function DomainRateCardSettings(){
  useEffect(()=>{
   let active=true;
   void readConnectionOverview().then(({connections})=>{
-   if(active)setRegistrars(connections.filter(connection=>connection.adapter_key==="cloudflare-registrar-live"&&
-    connection.environment==="live"&&connection.state==="draft"&&connection.credential_configured));
+   if(active)setRegistrars(connections.filter(connection=>["cloudflare-registrar-live","resellerclub"].includes(connection.adapter_key)&&
+    connection.environment==="live"&&connection.state==="draft"&&connection.credential_configured&&connection.verification_status==="verified"));
   }).catch(()=>{if(active)setRegistrarError("Registrar connections could not be loaded.");});
   return ()=>{active=false;};
  },[]);
@@ -106,6 +122,32 @@ export function DomainRateCardSettings(){
   }
  }
  return <section className="min-w-0 space-y-5 xl:col-span-3" aria-label="TLD price management">
+  <div className="overflow-hidden rounded-2xl border border-console-line bg-white shadow-sm">
+   <div className="bg-slate-950 px-5 py-6 text-white sm:px-7">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+     <div><div className="flex items-center gap-2 text-xs font-medium text-blue-200"><Globe className="h-4 w-4"/>Domain commerce</div>
+      <h2 className="mt-2 text-2xl font-medium tracking-tight">Registrar Management Centre</h2>
+      <p className="mt-1 max-w-xl text-sm text-slate-300">Connect verified registrars, manage extension costs and publish supplier-bound retail prices.</p></div>
+     <Link href="/admin/integrations?category=Domains" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-medium text-slate-900"><PlugZap className="h-4 w-4"/>Connect registrar</Link>
+    </div>
+   </div>
+   <div className="grid grid-cols-2 divide-x divide-console-line border-b border-console-line sm:grid-cols-3">
+    {[["Verified live registrars",registrars.length],["Saved extensions",cards.length],["Published routes",cards.filter(c=>c.published_registrar).length]].map(([label,value])=><div key={label} className="p-4"><p className="text-xl font-medium tabular-nums">{loading?"—":value}</p><p className="text-xs text-console-muted">{label}</p></div>)}
+   </div>
+   <div className="p-4">
+    <label className="relative block"><span className="sr-only">Search saved extensions</span><Search className="absolute left-3 top-3.5 h-4 w-4 text-console-muted"/><input className={field+" pl-10"} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search extensions, e.g. .com"/></label>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+     {cards.filter(c=>c.tld.includes(search.toLowerCase())).map(c=><button key={c.tld} type="button" aria-pressed={selected===c.tld} onClick={()=>choose(c.tld)} className={"rounded-xl border p-3 text-left "+(selected===c.tld?"border-console-primary bg-blue-50":"border-console-line hover:bg-slate-50")}><div className="flex items-center justify-between gap-2"><span className="font-medium">{c.tld}</span><span className={"rounded-full px-2 py-1 text-[10px] "+(c.published_registrar?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600")}>{c.published_registrar?"Published":"Draft"}</span></div><p className="mt-2 text-xs text-console-muted">{c.published_prices?"NGN "+c.published_prices.registration+" / year":"No published price"}</p></button>)}
+    </div>
+    {!loading&&!cards.filter(c=>c.tld.includes(search.toLowerCase())).length?<p className="py-3 text-sm text-console-muted">No matching saved extensions.</p>:null}
+    <div className="mt-4 border-t border-console-line pt-4"><label className="block text-xs font-medium">Verified live registrar<select className={field+" mt-1"} value={registrarId} onChange={e=>setRegistrarId(e.target.value)}><option value="">Choose a registrar</option>{registrars.map(registrar=><option key={registrar.id} value={registrar.id}>{registrar.label}</option>)}</select></label>
+    {registrarError?<p role="alert" className="mt-2 text-xs text-rose-700">{registrarError}</p>:null}
+    {policyLoading?<p className="mt-2 text-xs text-console-muted">Loading supported extensions…</p>:null}
+    {availableTlds.length?<div className="mt-3"><p className="mb-2 text-xs text-console-muted">Supported extensions · select to prepare a rate card and retrieve a live quote.</p><div className="flex flex-wrap gap-2">{availableTlds.map(tld=><button key={tld} type="button" onClick={()=>{if(cards.some(c=>c.tld===tld))choose(tld);else{choose("");setDraft({...blank(),tld});}}} className="rounded-lg border border-console-line px-3 py-2 text-xs font-medium text-console-primary hover:bg-blue-50">{tld}</button>)}</div></div>:null}</div>
+    <button type="button" onClick={()=>choose("")} className="mt-3 rounded-xl border border-console-line px-4 py-2 text-sm font-medium text-console-primary">Add extension</button>
+   </div>
+  </div>
+  <BulkRegistrarPricing registrarId={registrarId} cards={cards} onImported={()=>void load(selected)}/>
   <div className="rounded-2xl border border-console-line bg-white p-5 shadow-sm">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div>
@@ -171,11 +213,11 @@ export function DomainRateCardSettings(){
      </p>
     </div>
     <div className="flex flex-wrap items-end justify-between gap-4 border-t border-console-line pt-4">
-     <label className="block min-w-60 flex-1 text-xs text-console-ink">
+     <label className="block min-w-0 sm:min-w-60 flex-1 text-xs text-console-ink">
       Super Admin account password
       <input name="confirm_password" type="password" required autoComplete="off" className={field+" mt-1"}/>
      </label>
-     <label className="block min-w-52 flex-1 text-xs text-console-ink">
+     <label className="block min-w-0 sm:min-w-52 flex-1 text-xs text-console-ink">
       Fresh six-digit authenticator code
       <input name="totp_code" inputMode="numeric" type="text" pattern="[0-9]{6}"
        maxLength={6} required autoComplete="one-time-code" className={field+" mt-1"}/>
@@ -192,14 +234,7 @@ export function DomainRateCardSettings(){
   </div>
   {selected&&draft.tld===selected?<div className="rounded-2xl border border-console-line bg-white p-5">
    <h2 className="text-base font-medium text-console-ink">Public registrar for {selected}</h2>
-   <p className="mt-1 text-xs text-console-muted">{draft.published_registrar?"This extension is published.":"This extension has no published registrar."}</p>
-   {registrarError?<p role="alert" className="mt-2 text-xs text-rose-700">{registrarError}</p>:null}
-   <label className="mt-3 block text-xs">Registrar connection
-    <select className={field+" mt-1"} value={registrarId} onChange={e=>setRegistrarId(e.target.value)}>
-     <option value="">Choose a live registrar</option>
-     {registrars.map(registrar=><option key={registrar.id} value={registrar.id}>{registrar.label}</option>)}
-    </select>
-   </label>
+   <p className="mt-1 text-xs text-console-muted">{draft.published_registrar?"This extension has a published route; execution depends on the supplier and payment policy.":"This extension has no published registrar."}</p>
    {registrarId?<RegistrarQuotePanel key={`${selected}:${registrarId}`} connectionId={registrarId} publication={{
      tld:selected,revision:draft.revision,published:Boolean(draft.published_registrar),onChanged:()=>void load(selected),
    }}/>:null}

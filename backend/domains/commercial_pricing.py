@@ -1,0 +1,189 @@
+"""Private, versioned merchant markup and bounded supplier quote import.
+
+Imports are drafts; the existing publication and checkout authority is unchanged.
+No supplier purchase, automatic exchange-rate assumption or bulk price overwrite.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal, ROUND_UP
+from uuid import UUID
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from audit.models import AuditLog
+from catalog.permissions import InternalSupplierAuthority
+from providers.cloudflare_int01 import CloudflareINT01Denied
+from providers.connection_models import IntegrationConnection, IntegrationCredentialVersion
+from providers.connection_stepup import assert_admin, check_mutation
+from providers.connection_views import VaultMutationThrottle
+from providers.connection_vault import VaultUnavailable
+from providers.registrar_live_policy import identity, ready, token
+from providers.registrar_names import require_standard_domain
+from providers.resellerclub_live import ResellerClubUnavailable
+from settings_registry.models import Setting, SettingGroup
+from .models import TLDPricing
+from .public_registrar import LIVE_AVAILABILITY_ADAPTERS
+from .tld_pricing_admin import _money, _publication_number, rate_card_draft
+
+PREFIX = "commercial_markup_v1_"
+HEADERS = {"Cache-Control": "private, no-store"}
+SCOPES = ("domains", "hosting")
+
+
+def read_rule(scope, *, lock=False):
+    rows = Setting.objects.filter(group__key="providers", key=PREFIX + scope)
+    row = (rows.select_for_update() if lock else rows).first()
+    if row is None:
+        return {"revision": 0, "mode": "percent", "amount": "0.00", "currency": "NGN"}
+    result = row.get_value()
+    if not isinstance(result, dict) or set(result) != {"revision", "mode", "amount", "currency"}:
+        raise ValidationError("Saved pricing policy is invalid.")
+    return result
+
+
+def retail_price(cost, rule):
+    amount = _publication_number(rule["amount"], "markup", allow_zero=True)
+    if rule["mode"] == "percent":
+        retail = cost * (1 + amount / 100)
+    elif rule["mode"] == "fixed":
+        retail = cost + amount
+    else:
+        raise ValidationError("Unknown markup method.")
+    return _money(str(retail.quantize(Decimal(".01"), rounding=ROUND_UP)))
+
+
+@api_view(["GET", "POST"])
+@permission_classes([InternalSupplierAuthority])
+@throttle_classes([VaultMutationThrottle])
+def markup_policy(request, scope):
+    assert_admin(request.user)
+    if scope not in SCOPES:
+        raise ValidationError("Unknown pricing scope.")
+    if request.method == "GET":
+        return Response(read_rule(scope), headers=HEADERS)
+    data = request.data
+    if not isinstance(data, dict) or set(data) != {"mode", "amount", "currency", "expected_revision", "confirm_password", "totp_code"}:
+        raise ValidationError("Use the pricing policy fields.")
+    currency = data["currency"]
+    if (data["mode"] not in ("percent", "fixed") or type(data["expected_revision"]) is not int
+        or not isinstance(currency, str) or len(currency) != 3 or not currency.isascii()
+        or not currency.isalpha() or currency != currency.upper() or (scope == "domains" and currency != "NGN")):
+        raise ValidationError("Invalid markup mode, currency or revision.")
+    amount = _publication_number(data["amount"], "markup", allow_zero=True)
+    try:
+        with transaction.atomic():
+            # A lock on the group also serializes first-time policy creation.
+            group, _ = SettingGroup.objects.get_or_create(key="providers", defaults={"name": "Providers"})
+            SettingGroup.objects.select_for_update().get(pk=group.pk)
+            current = read_rule(scope, lock=True)
+            if current["revision"] != data["expected_revision"]:
+                return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
+            check_mutation(request.user, data["confirm_password"], data["totp_code"])
+            rule = {"revision": current["revision"] + 1, "mode": data["mode"], "amount": str(amount), "currency": currency}
+            row, _ = Setting.objects.get_or_create(group=group, key=PREFIX + scope, defaults={
+                "name": "Internal commercial pricing policy", "data_type": "json", "is_public": False, "is_deprecated": True})
+            row.set_value(rule)
+            AuditLog.objects.create(actor=request.user, action="settings_updated", entity_type="CommercialMarkup",
+                entity_id=scope, entity_name=scope, details=rule)
+    except IntegrityError:
+        return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
+    return Response(rule, headers=HEADERS)
+
+
+@api_view(["POST"])
+@permission_classes([InternalSupplierAuthority])
+@throttle_classes([VaultMutationThrottle])
+@sensitive_variables("secret", "credentials", "data")
+def bulk_tld_import(request):
+    assert_admin(request.user)
+    data = request.data
+    if not isinstance(data, dict) or set(data) != {"connection_id", "samples", "policy_revision", "supplier_currency", "ngn_per_supplier_unit", "confirm_password", "totp_code"}:
+        raise ValidationError("Use the bulk import fields.")
+    samples = data["samples"]
+    if not isinstance(samples, list) or not 1 <= len(samples) <= 3:
+        raise ValidationError("Import one to three standard extensions per request.")
+    try:
+        row = IntegrationConnection.objects.get(pk=UUID(data["connection_id"]), environment="live", state="draft",
+                                                  adapter_key__in=LIVE_AVAILABILITY_ADAPTERS)
+        domains = {}
+        for item in samples:
+            if not isinstance(item, dict) or set(item) != {"domain", "expected_revision"} or type(item["expected_revision"]) is not int or item["expected_revision"] < 0:
+                raise ValidationError("Invalid sample or revision.")
+            domain = require_standard_domain(item["domain"], row.adapter_key)
+            tld = "." + domain.rsplit(".", 1)[1]
+            if tld in domains:
+                raise ValidationError("Use one sample per extension.")
+            domains[tld] = item
+    except (IntegrationConnection.DoesNotExist, ValueError, TypeError, AttributeError, CloudflareINT01Denied):
+        raise ValidationError("Use a supported live registrar and standard sample names.") from None
+    rule = read_rule("domains")
+    if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
+        return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
+    currency = data["supplier_currency"]
+    if not isinstance(currency, str) or len(currency) != 3 or not currency.isascii() or not currency.isalpha() or currency != currency.upper():
+        raise ValidationError("Enter the supplier currency.")
+    fx = Decimal(1) if currency == "NGN" else _publication_number(data["ngn_per_supplier_unit"], "exchange rate")
+    if not ready():
+        raise VaultUnavailable()
+    check_mutation(request.user, data["confirm_password"], data["totp_code"])
+    snapshot = identity(row)
+    try:
+        secret = token(row)
+    except (IntegrationCredentialVersion.DoesNotExist, KeyError):
+        raise VaultUnavailable() from None
+    credentials = {"api_key" if row.adapter_key == "resellerclub" else "api_token": secret}
+    query = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key]
+    try:
+        # The adapters are fixed-origin, read-only and bounded. No database work
+        # happens inside the threads; each supplier request owns its own session.
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            quotes = list(executor.map(lambda item: query(row, credentials, item["domain"]), domains.values()))
+    except (CloudflareINT01Denied, ResellerClubUnavailable, VaultUnavailable):
+        raise ValidationError("Supplier quote could not be verified. No drafts were changed.") from None
+    prepared = []
+    for (tld, item), quote in zip(domains.items(), quotes):
+        if quote.get("registrable") is not True or quote.get("currency") != currency:
+            raise ValidationError(f"{tld}: use an available standard name and matching supplier currency. No drafts were changed.")
+        costs = {operation: _publication_number(quote[operation+"_cost"], "supplier cost") for operation in
+                 ("registration", "renewal", "transfer") if operation+"_cost" in quote}
+        if not {"registration", "renewal"} <= costs.keys():
+            raise ValidationError("Supplier registration or renewal cost missing.")
+        prices = {k: retail_price(v * fx, rule) for k, v in costs.items()}
+        prepared.append((tld, item, costs, prices))
+    try:
+        with transaction.atomic():
+            current = IntegrationConnection.objects.select_for_update().get(pk=row.pk)
+            if identity(current) != snapshot or read_rule("domains", lock=True) != rule:
+                return Response({"detail": "Registrar credentials or markup changed. Refresh."}, status=409, headers=HEADERS)
+            token(current)
+            locked = {r.tld: r for r in TLDPricing.objects.select_for_update().filter(tld__in=domains).order_by("tld")}
+            for tld, item, _, _ in prepared:
+                if (rate_card_draft(locked[tld])["revision"] if tld in locked else 0) != item["expected_revision"]:
+                    return Response({"detail": "An extension changed. Refresh before importing."}, status=409, headers=HEADERS)
+            results = []
+            for tld, item, costs, prices in prepared:
+                card = locked.get(tld) or TLDPricing(tld=tld, status="inactive")
+                transfer = prices.get("transfer", Decimal("0.00"))
+                if card.status != "active":
+                    card.register_price, card.renewal_price, card.transfer_price = prices["registration"], prices["renewal"], transfer
+                metadata = dict(card.metadata or {})
+                revision = item["expected_revision"] + 1
+                evidence = {"supplier_currency": currency, "ngn_per_unit": str(fx), "costs": {k: str(v) for k,v in costs.items()},
+                            "policy": rule, "connection_id": str(row.pk), "credential_version": row.current_version,
+                            "sample": item["domain"], "checked_at": timezone.now().isoformat()}
+                metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": card.description or "",
+                    **{op: {"1": str(prices[op]), "2": None, "5": None, "10": None} for op in ("registration", "renewal")},
+                    "transfer_price": str(transfer)}
+                metadata["supplier_import_v1"] = evidence
+                card.metadata = metadata
+                card.save()
+                AuditLog.objects.create(actor=request.user, action="settings_updated", entity_type="TLDPricing",
+                    entity_id=str(card.pk), entity_name=tld, details={"import_revision": revision, "supplier_evidence": evidence, "published": False})
+                results.append({**rate_card_draft(card), "supplier_import": evidence})
+    except (IntegrityError, IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist):
+        return Response({"detail": "A price or connection changed. Refresh."}, status=409, headers=HEADERS)
+    return Response({"results": results, "published": False}, headers=HEADERS)
