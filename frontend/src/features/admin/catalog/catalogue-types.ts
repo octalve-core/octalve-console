@@ -10,8 +10,8 @@ export type Draft={id:number;status:string;product_name:string;provider:string;s
 export const periods=[{key:"1mo",label:"Monthly"},{key:"3mo",label:"Quarterly"},{key:"6mo",label:"Semi-annually"},{key:"12mo",label:"Annually"},{key:"24mo",label:"Biennially"},{key:"36mo",label:"Triennially"}] as const;
 export type CatalogSection="suppliers"|"products"|"plans"|"publish";
 export const catalogTabs=[
- {key:"suppliers",label:"01 · Suppliers & Inventory",caption:"Connections & wholesale approval"},
- {key:"products",label:"02 · Products",caption:"Customer-facing categories"},
- {key:"plans",label:"03 · Hosting Plans",caption:"Resources & retail pricing"},
- {key:"publish",label:"04 · Review & Publish",caption:"Evidence-backed approval"}
+ {key:"suppliers",label:"Suppliers & Inventory",caption:"Connections & wholesale approval"},
+ {key:"products",label:"Products",caption:"Customer-facing categories"},
+ {key:"plans",label:"Hosting Plans",caption:"Resources & retail pricing"},
+ {key:"publish",label:"Publish",caption:"Offer publication"}
 ] as const;

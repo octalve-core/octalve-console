@@ -4,19 +4,46 @@ import {api} from "@/lib/api/client";
 import type {MarkupRule} from "../../catalog/GlobalMarkupRule";
 import {SensitiveActionDialog,type StepUpCredentials} from "@/components/design-system/SensitiveActionDialog";
 type Card={tld:string;revision:number};
+type Preview={supplier_currency:string;retail_currency:"NGN";checked_at:string;results:{tld:string;costs:Record<string,string>}[];quote:string;published:false};
 const field="mt-1 min-h-10 w-full rounded-lg border border-console-line bg-white px-3 py-2 text-sm";
-export function BulkRegistrarPricing({registrarId,adapter,cards,onImported}:{registrarId:string;adapter?:string;cards:Card[];onImported:()=>void}){
- const [rule,setRule]=useState<MarkupRule|null>(null),[busy,setBusy]=useState(false),[currency,setCurrency]=useState("USD"),[fx,setFx]=useState(""),[samples,setSamples]=useState(""),[message,setMessage]=useState(""),[error,setError]=useState(""),[confirm,setConfirm]=useState(false);
+const primary="min-h-10 rounded-lg bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50";
+export function BulkRegistrarPricing({registrarId,cards,onImported,single=false,existingTld}:{registrarId:string;cards:Card[];onImported:(tlds:string[])=>void;single?:boolean;existingTld?:string}){
+ const [rule,setRule]=useState<MarkupRule|null>(null),[busy,setBusy]=useState(false),[fx,setFx]=useState(""),[samples,setSamples]=useState(existingTld??""),[message,setMessage]=useState(""),[error,setError]=useState(""),[confirm,setConfirm]=useState<"preview"|"commit"|null>(null),[preview,setPreview]=useState<Preview|null>(null);
  useEffect(()=>{void api.get<MarkupRule>("/domains/admin/markup/domains/").then(setRule).catch(()=>setMessage("Markup rule unavailable."))},[]);
- function prepare(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!registrarId||!rule||busy)return;const names=samples.trim().split(/[\s,]+/).filter(Boolean);if(names.length<1||names.length>3||names.some(n=>!/^\.[a-z]+$/i.test(n))){setMessage("Enter one to three standard extensions, such as .com.");return}setError("");setConfirm(true);}
- async function submit(auth:StepUpCredentials){if(!registrarId||!rule||busy)return;setBusy(true);setError("");setMessage("");
-  const items=samples.trim().split(/[\s,]+/).filter(Boolean).map(value=>value.toLowerCase()).map(domain=>({domain,expected_revision:cards.find(c=>c.tld===domain)?.revision??0}));
-  try{await api.post("/domains/admin/tld-price-cards/import/",{connection_id:registrarId,samples:items,policy_revision:rule.revision,supplier_currency:currency,ngn_per_supplier_unit:currency==="NGN"?"1":fx,...auth});setConfirm(false);setMessage("Supplier costs and retail drafts imported into the pricing table.");onImported();}
-  catch(e){setError(e instanceof Error?e.message:"Import failed. No drafts changed.");}finally{setBusy(false);}
+ useEffect(()=>{setPreview(null);setFx("");setMessage("");setError("");},[registrarId]);
+ function prepare(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!registrarId||!rule||busy)return;
+  if(preview){setError("");setConfirm("commit");return;}
+  const names=samples.trim().split(/[\s,]+/).filter(Boolean);
+  if(names.length<1||names.length>(single?1:3)||names.some(n=>!/^\.[a-z]+$/i.test(n))){setMessage(single?"Enter one standard extension, such as .com.":"Enter one to three standard extensions, such as .com.");return;}
+  if(single&&!existingTld&&cards.some(c=>c.tld===names[0].toLowerCase())){setMessage("This extension already exists. Open its editor to update it.");return;}
+  setError("");setConfirm("preview");
  }
- return <section className="space-y-3"><h3 className="text-sm font-medium">Import supplier costs</h3><p className="text-xs text-console-muted">Enter up to three standard extensions. Octalve retrieves pricing without registering a domain. Your saved markup is applied to the imported cost.</p>
-  <form onSubmit={prepare} autoComplete="off" className="space-y-3"><label className="block text-xs">Extensions<textarea className={field} value={samples} onChange={e=>setSamples(e.target.value)} rows={2} placeholder={".com\n.net"} required/></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">Supplier currency<input className={field} required maxLength={3} value={currency} onChange={e=>setCurrency(e.target.value.toUpperCase())}/></label>{currency!=="NGN"?<label className="text-xs">NGN per supplier currency unit<input className={field} required type="number" min=".01" step=".01" autoComplete="off" value={fx} onChange={e=>setFx(e.target.value)}/></label>:null}</div><button type="submit" disabled={busy||!registrarId||!rule} className="min-h-10 rounded-lg bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50">Import prices</button></form>
+ async function submit(auth:StepUpCredentials){if(!registrarId||!rule||busy||!confirm)return;setBusy(true);setError("");setMessage("");
+  try{
+   if(confirm==="preview"){
+    const items=samples.trim().split(/[\s,]+/).filter(Boolean).map(value=>value.toLowerCase()).map(domain=>({domain,expected_revision:cards.find(c=>c.tld===domain)?.revision??0}));
+    const result=await api.post<Preview>("/domains/admin/tld-price-cards/import/",{action:"preview",connection_id:registrarId,samples:items,policy_revision:rule.revision,...auth});
+    if(result.published!==false||!result.quote||result.retail_currency!=="NGN"||!Array.isArray(result.results)||!/^[A-Z]{3}$/.test(result.supplier_currency))throw Error("Invalid pricing response.");
+    setPreview(result);setFx(result.supplier_currency==="NGN"?"1":"");
+   }else if(preview){
+    const saved=await api.post<{results:Card[];published:false}>("/domains/admin/tld-price-cards/import/",{action:"commit",quote:preview.quote,ngn_per_supplier_unit:preview.supplier_currency==="NGN"?"1":fx,...auth});
+    if(saved.published!==false||!Array.isArray(saved.results))throw Error("Unexpected save response.");
+    setPreview(null);setFx("");setSamples(existingTld??"");setMessage("Pricing drafts imported.");onImported(saved.results.map(c=>c.tld));
+   }
+   setConfirm(null);
+  }catch(e){setError(e instanceof Error?e.message:"Could not retrieve or save supplier prices.");}finally{setBusy(false);}
+ }
+ return <section className="space-y-3">
+  <form onSubmit={prepare} autoComplete="off" className="space-y-3">
+   {!preview?<label className="block text-sm">{single?"Extension":"Extensions"}<textarea className={field} value={samples} readOnly={!!existingTld} onChange={e=>setSamples(e.target.value)} rows={single?1:2} placeholder={single?".com":".com\n.net"} required/></label>:<>
+    <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border border-console-line bg-slate-50 p-3"><p className="text-xs text-console-muted">Supplier currency</p><p className="font-medium">{preview.supplier_currency} · Detected</p></div><div className="rounded-lg border border-console-line bg-slate-50 p-3"><p className="text-xs text-console-muted">Retail currency</p><p className="font-medium">NGN · Nigerian naira</p></div></div>
+    <div className="overflow-x-auto rounded-lg border border-console-line"><table className="w-full min-w-[420px] text-left text-sm"><thead className="bg-slate-50 text-console-muted"><tr>{["Extension","Registration","Renewal","Transfer"].map(h=><th key={h} className="p-3 font-medium">{h}</th>)}</tr></thead><tbody>{preview.results.map(row=><tr key={row.tld} className="border-t border-console-line"><td className="p-3 font-medium">{row.tld}</td>{["registration","renewal","transfer"].map(op=><td key={op} className="p-3 tabular-nums">{row.costs[op]?preview.supplier_currency+" "+row.costs[op]:"—"}</td>)}</tr>)}</tbody></table></div>
+    {preview.supplier_currency!=="NGN"?<label className="block text-sm">NGN per 1 {preview.supplier_currency}<input className={field} required type="number" min=".01" max="99999999.99" step=".01" autoComplete="off" value={fx} onChange={e=>setFx(e.target.value)} placeholder="Enter exchange rate"/></label>:null}
+    <p className="text-xs text-console-muted">Saved markup applies automatically. Quote valid for five minutes.</p>
+   </>}
+   <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!registrarId||!rule} className={primary}>{preview?"Import and calculate prices":"Retrieve supplier prices"}</button>{preview?<button type="button" disabled={busy} onClick={()=>{setPreview(null);setFx("");}} className="min-h-10 rounded-lg border border-console-line px-3 text-sm">Start again</button>:null}</div>
+  </form>
   {message?<p role="status" className="text-xs text-console-muted">{message}</p>:null}
-  <SensitiveActionDialog open={confirm} title="Import supplier pricing" busy={busy} error={error} onClose={()=>setConfirm(false)} onConfirm={auth=>void submit(auth)}/>
+  <SensitiveActionDialog open={!!confirm} title={confirm==="preview"?"Retrieve supplier prices":"Import supplier pricing"} busy={busy} error={error} onClose={()=>setConfirm(null)} onConfirm={auth=>void submit(auth)}/>
  </section>;
 }

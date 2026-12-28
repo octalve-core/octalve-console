@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_UP
 from uuid import UUID
 
+from django.core import signing
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -35,6 +36,7 @@ from .tld_pricing_admin import _money, _publication_number, rate_card_draft
 PREFIX = "commercial_markup_v1_"
 HEADERS = {"Cache-Control": "private, no-store"}
 SCOPES = ("domains", "hosting")
+IMPORT_SALT = "domains.supplier-price-import.v1"
 
 
 def read_rule(scope, *, lock=False):
@@ -97,15 +99,7 @@ def markup_policy(request, scope):
     return Response(rule, headers=HEADERS)
 
 
-@api_view(["POST"])
-@permission_classes([InternalSupplierAuthority])
-@throttle_classes([VaultMutationThrottle])
-@sensitive_variables("secret", "credentials", "data")
-def bulk_tld_import(request):
-    assert_admin(request.user)
-    data = request.data
-    if not isinstance(data, dict) or set(data) != {"connection_id", "samples", "policy_revision", "supplier_currency", "ngn_per_supplier_unit", "confirm_password", "totp_code"}:
-        raise ValidationError("Use the bulk import fields.")
+def _import_input(data):
     samples = data["samples"]
     if not isinstance(samples, list) or not 1 <= len(samples) <= 3:
         raise ValidationError("Import one to three standard extensions per request.")
@@ -130,23 +124,20 @@ def bulk_tld_import(request):
             domains[tld] = item
     except (IntegrationConnection.DoesNotExist, ValueError, TypeError, AttributeError, CloudflareINT01Denied):
         raise ValidationError("Use a supported live registrar and standard sample names.") from None
-    rule = read_rule("domains")
-    if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
-        return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
-    currency = data["supplier_currency"]
-    if not isinstance(currency, str) or len(currency) != 3 or not currency.isascii() or not currency.isalpha() or currency != currency.upper():
-        raise ValidationError("Enter the supplier currency.")
-    fx = Decimal(1) if currency == "NGN" else _publication_number(data["ngn_per_supplier_unit"], "exchange rate")
-    if not ready():
-        raise VaultUnavailable()
-    check_mutation(request.user, data["confirm_password"], data["totp_code"])
-    snapshot = identity(row)
-    def pricing_token(connection):
-        if connection.adapter_key != "namecheap":
-            return token(connection)
-        verify_chain(connection)
-        version = IntegrationCredentialVersion.objects.get(connection=connection, version=connection.current_version, revoked_at__isnull=True)
-        return unseal_version(version)["api_key"]
+    return row, domains
+
+
+@sensitive_variables("connection", "version")
+def pricing_token(connection):
+    if connection.adapter_key != "namecheap":
+        return token(connection)
+    verify_chain(connection)
+    version = IntegrationCredentialVersion.objects.get(connection=connection, version=connection.current_version, revoked_at__isnull=True)
+    return unseal_version(version)["api_key"]
+
+
+@sensitive_variables("secret", "credentials")
+def _supplier_costs(row, domains):
     try:
         secret = pricing_token(row)
     except (IntegrationCredentialVersion.DoesNotExist, KeyError):
@@ -164,15 +155,80 @@ def bulk_tld_import(request):
     except (CloudflareINT01Denied, ResellerClubUnavailable, VaultUnavailable, ProviderReadbackFailed):
         raise ValidationError("Supplier quote could not be verified. No drafts were changed.") from None
     prepared = []
+    currencies = set()
     for (tld, item), quote in zip(domains.items(), quotes):
-        if (row.adapter_key != "namecheap" and quote.get("registrable") is not True) or quote.get("currency") != currency:
-            raise ValidationError(f"{tld}: supplier pricing or currency did not match. No drafts were changed.")
-        costs = {operation: _publication_number(quote[operation+"_cost"], "supplier cost") for operation in
-                 ("registration", "renewal", "transfer") if operation+"_cost" in quote}
+        currency = quote.get("currency")
+        if ((row.adapter_key != "namecheap" and quote.get("registrable") is not True)
+                or not isinstance(currency, str) or len(currency) != 3 or not currency.isascii()
+                or not currency.isalpha() or currency != currency.upper()):
+            raise ValidationError(f"{tld}: current standard supplier pricing is unavailable.")
+        currencies.add(currency)
+        costs = {operation: _publication_number(quote[operation+"_cost"], "supplier cost")
+                 for operation in ("registration", "renewal", "transfer") if operation+"_cost" in quote}
         if not {"registration", "renewal"} <= costs.keys():
             raise ValidationError("Supplier registration or renewal cost missing.")
-        prices = {k: retail_price(v * fx, rule) for k, v in costs.items()}
-        prepared.append((tld, item, costs, prices))
+        prepared.append((tld, item, costs))
+    if len(currencies) != 1:
+        raise ValidationError("Import extensions with different supplier currencies separately.")
+    return currencies.pop(), prepared
+
+
+@api_view(["POST"])
+@permission_classes([InternalSupplierAuthority])
+@throttle_classes([VaultMutationThrottle])
+@sensitive_variables("data")
+def bulk_tld_import(request):
+    assert_admin(request.user)
+    data = request.data
+    if not isinstance(data, dict):
+        raise ValidationError("Use the bulk import fields.")
+    action = data.get("action")
+    base = {"confirm_password", "totp_code"}
+    if action == "commit":
+        if set(data) != base | {"action", "quote", "ngn_per_supplier_unit"}:
+            raise ValidationError("Use the signed import fields.")
+        try:
+            if not isinstance(data["quote"], str) or len(data["quote"]) > 12000:
+                raise signing.BadSignature()
+            proof = signing.loads(data["quote"], salt=IMPORT_SALT, max_age=300)
+            if proof["actor"] != str(request.user.pk):
+                raise signing.BadSignature()
+            row = IntegrationConnection.objects.get(pk=proof["connection_id"], state="draft", environment="live")
+            snapshot, rule, currency, checked_at = proof["identity"], proof["rule"], proof["currency"], proof["checked_at"]
+            prepared = [(tld, item, {k: Decimal(v) for k,v in costs.items()}) for tld,item,costs in proof["prices"]]
+            domains = {tld: item for tld,item,_ in prepared}
+        except (signing.BadSignature, KeyError, TypeError, ValueError, IntegrationConnection.DoesNotExist):
+            raise ValidationError("Supplier pricing preview expired or changed. Retrieve prices again.") from None
+        if identity(row) != snapshot or read_rule("domains") != rule:
+            return Response({"detail": "Registrar credentials or markup changed. Retrieve prices again."}, status=409, headers=HEADERS)
+        if not ready():
+            raise VaultUnavailable()
+        fx = Decimal(1) if currency == "NGN" else _publication_number(data["ngn_per_supplier_unit"], "exchange rate")
+        check_mutation(request.user, data["confirm_password"], data["totp_code"])
+    else:
+        common = base | {"connection_id", "samples", "policy_revision"}
+        if (action == "preview" and set(data) != common | {"action"}) or (action is None and set(data) != common | {"supplier_currency", "ngn_per_supplier_unit"}) or action not in (None,"preview"):
+            raise ValidationError("Use the bulk import fields.")
+        row, domains = _import_input(data)
+        rule = read_rule("domains")
+        if type(data["policy_revision"]) is not int or rule["revision"] != data["policy_revision"]:
+            return Response({"detail": "Pricing policy changed. Refresh."}, status=409, headers=HEADERS)
+        if not ready():
+            raise VaultUnavailable()
+        check_mutation(request.user, data["confirm_password"], data["totp_code"])
+        snapshot = identity(row)
+        currency, prepared = _supplier_costs(row, domains)
+        checked_at = timezone.now().isoformat()
+        if action == "preview":
+            result = [[tld,item,{k:str(v) for k,v in costs.items()}] for tld,item,costs in prepared]
+            proof = {"actor":str(request.user.pk),"connection_id":str(row.pk),"identity":snapshot,"rule":rule,
+                     "currency":currency,"checked_at":checked_at,"prices":result}
+            return Response({"supplier_currency":currency,"retail_currency":"NGN","checked_at":checked_at,
+                             "results":[{"tld":tld,"costs":costs} for tld,_,costs in result],
+                             "quote":signing.dumps(proof,salt=IMPORT_SALT),"published":False},headers=HEADERS)
+        if data["supplier_currency"] != currency:
+            raise ValidationError("Supplier pricing currency did not match. No drafts were changed.")
+        fx = Decimal(1) if currency == "NGN" else _publication_number(data["ngn_per_supplier_unit"], "exchange rate")
     try:
         with transaction.atomic():
             current = IntegrationConnection.objects.select_for_update().get(pk=row.pk)
@@ -180,11 +236,11 @@ def bulk_tld_import(request):
                 return Response({"detail": "Registrar credentials or markup changed. Refresh."}, status=409, headers=HEADERS)
             pricing_token(current)
             locked = {r.tld: r for r in TLDPricing.objects.select_for_update().filter(tld__in=domains).order_by("tld")}
-            for tld, item, _, _ in prepared:
+            for tld, item, _ in prepared:
                 if (rate_card_draft(locked[tld])["revision"] if tld in locked else 0) != item["expected_revision"]:
                     return Response({"detail": "An extension changed. Refresh before importing."}, status=409, headers=HEADERS)
             results = []
-            for tld, item, costs, prices in prepared:
+            for tld, item, costs in prepared:
                 card = locked.get(tld) or TLDPricing(tld=tld, status="inactive")
                 metadata = dict(card.metadata or {})
                 previous = metadata.get("period_pricing_v1") or {}
@@ -197,11 +253,14 @@ def bulk_tld_import(request):
                 revision = item["expected_revision"] + 1
                 evidence = {"supplier_currency": currency, "ngn_per_unit": str(fx), "costs": {k: str(v) for k,v in costs.items()},
                             "policy": effective_rule, "connection_id": str(row.pk), "credential_version": row.current_version,
-                            "sample": item["domain"], "checked_at": timezone.now().isoformat()}
+                            "sample": item["domain"], "checked_at": checked_at}
                 prior_evidence = metadata.get("supplier_import_v1") or {}
                 same_supplier = prior_evidence.get("connection_id") == str(row.pk) and prior_evidence.get("credential_version") == row.current_version
                 metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": previous.get("description", card.description) or "",
-                    **{op: {"1": str(prices[op]), **{term: (previous.get(op, {}).get(term) if same_supplier else None) for term in ("2", "3", "5", "10")}} for op in ("registration", "renewal")},
+                    **{op: {"1": str(prices[op]), **{term: (
+                        previous.get(op, {}).get(term) if same_supplier and previous.get(op, {}).get("1") == str(prices[op]) and previous.get(op, {}).get(term) is not None
+                        else str(prices[op] * int(term)) if action == "commit" and prices[op] * int(term) <= Decimal("99999999.99")
+                        else None) for term in ("2", "3", "5", "10")}} for op in ("registration", "renewal")},
                     "transfer_price": str(transfer), "markup_rule": individual}
                 metadata["supplier_import_v1"] = evidence
                 card.metadata = metadata
