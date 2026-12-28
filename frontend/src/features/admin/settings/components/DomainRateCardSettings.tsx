@@ -125,18 +125,18 @@ export function DomainRateCardSettings(){
    <div className="bg-slate-950 px-5 py-6 text-white sm:px-7">
     <div className="flex flex-wrap items-center justify-between gap-4">
      <div><div className="flex items-center gap-2 text-xs font-medium text-blue-200"><Globe className="h-4 w-4"/>Domain commerce</div>
-      <h2 className="mt-2 text-2xl font-semibold tracking-tight">Registrar Management Centre</h2>
+      <h2 className="mt-2 text-2xl font-medium tracking-tight">Registrar Management Centre</h2>
       <p className="mt-1 max-w-xl text-sm text-slate-300">Connect verified registrars, manage extension costs and publish supplier-bound retail prices.</p></div>
      <Link href="/admin/integrations?category=Domains" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-medium text-slate-900"><PlugZap className="h-4 w-4"/>Connect registrar</Link>
     </div>
    </div>
    <div className="grid grid-cols-2 divide-x divide-console-line border-b border-console-line sm:grid-cols-3">
-    {[["Verified live registrars",registrars.length],["Saved extensions",cards.length],["Published routes",cards.filter(c=>c.published_registrar).length]].map(([label,value])=><div key={label} className="p-4"><p className="text-xl font-semibold tabular-nums">{loading?"—":value}</p><p className="text-xs text-console-muted">{label}</p></div>)}
+    {[["Verified live registrars",registrars.length],["Saved extensions",cards.length],["Published routes",cards.filter(c=>c.published_registrar).length]].map(([label,value])=><div key={label} className="p-4"><p className="text-xl font-medium tabular-nums">{loading?"—":value}</p><p className="text-xs text-console-muted">{label}</p></div>)}
    </div>
    <div className="p-4">
     <label className="relative block"><span className="sr-only">Search saved extensions</span><Search className="absolute left-3 top-3.5 h-4 w-4 text-console-muted"/><input className={field+" pl-10"} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search extensions, e.g. .com"/></label>
     <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-     {cards.filter(c=>c.tld.includes(search.toLowerCase())).map(c=><button key={c.tld} type="button" aria-pressed={selected===c.tld} onClick={()=>choose(c.tld)} className={"rounded-xl border p-3 text-left "+(selected===c.tld?"border-console-primary bg-blue-50":"border-console-line hover:bg-slate-50")}><div className="flex items-center justify-between gap-2"><span className="font-semibold">{c.tld}</span><span className={"rounded-full px-2 py-1 text-[10px] "+(c.published_registrar?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600")}>{c.published_registrar?"Published":"Draft"}</span></div><p className="mt-2 text-xs text-console-muted">{c.published_prices?"NGN "+c.published_prices.registration+" / year":"No published price"}</p></button>)}
+     {cards.filter(c=>c.tld.includes(search.toLowerCase())).map(c=><button key={c.tld} type="button" aria-pressed={selected===c.tld} onClick={()=>choose(c.tld)} className={"rounded-xl border p-3 text-left "+(selected===c.tld?"border-console-primary bg-blue-50":"border-console-line hover:bg-slate-50")}><div className="flex items-center justify-between gap-2"><span className="font-medium">{c.tld}</span><span className={"rounded-full px-2 py-1 text-[10px] "+(c.published_registrar?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600")}>{c.published_registrar?"Published":"Draft"}</span></div><p className="mt-2 text-xs text-console-muted">{c.published_prices?"NGN "+c.published_prices.registration+" / year":"No published price"}</p></button>)}
     </div>
     {!loading&&!cards.filter(c=>c.tld.includes(search.toLowerCase())).length?<p className="py-3 text-sm text-console-muted">No matching saved extensions.</p>:null}
     <div className="mt-4 border-t border-console-line pt-4"><label className="block text-xs font-medium">Verified live registrar<select className={field+" mt-1"} value={registrarId} onChange={e=>setRegistrarId(e.target.value)}><option value="">Choose a registrar</option>{registrars.map(registrar=><option key={registrar.id} value={registrar.id}>{registrar.label}</option>)}</select></label>

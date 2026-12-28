@@ -111,7 +111,7 @@ export function RegistrarQuotePanel({connectionId,publication}:{connectionId:str
   </form>
   {result?<div role="status" className="space-y-1 rounded-lg bg-slate-50 p-3 text-xs">
    <p className="font-medium">{result.domain}: {result.availability.registrable?"Available for registration at supplier":"Not registrable through provider"}</p>
-   {result.availability.registrable?<div className="grid gap-2 sm:grid-cols-3">{operations.map(operation=><div key={operation} className="rounded-lg border border-console-line bg-white p-3"><p className="capitalize text-console-muted">{operation}</p><p className="mt-1 text-base font-semibold">{result.availability.currency} {result.availability[operation==="registration"?"registration_cost":operation==="renewal"?"renewal_cost":"transfer_cost"]}</p></div>)}</div>
+   {result.availability.registrable?<div className="grid gap-2 sm:grid-cols-3">{operations.map(operation=><div key={operation} className="rounded-lg border border-console-line bg-white p-3"><p className="capitalize text-console-muted">{operation}</p><p className="mt-1 text-base font-medium">{result.availability.currency} {result.availability[operation==="registration"?"registration_cost":operation==="renewal"?"renewal_cost":"transfer_cost"]}</p></div>)}</div>
    :<p>Provider reason: {result.availability.reason||"Not available"}</p>}
    <p className="text-console-muted">Lookup valid for up to five minutes. Not an offer, invoice, payment approval or registration receipt.</p>
   </div>:null}
