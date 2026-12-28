@@ -118,3 +118,19 @@ class ProviderVerifiedStatusTests(TestCase):
         self.assertEqual(response["verification_status"],"verified")
         self.assertFalse(response["execution_enabled"])
         self.assertEqual(self.connection.state,"draft")
+
+
+    def test_registrar_directory_does_not_hide_older_saved_connections(self):
+        registrar = IntegrationConnection.objects.create(
+            adapter_key="cloudflare-registrar", label="Saved sandbox registrar",
+            environment="test", state="draft", current_version=1, created_by=self.owner)
+        IntegrationConnection.objects.bulk_create([
+            IntegrationConnection(adapter_key="cloudflare-dns", label=f"Other {i}",
+                environment="live", state="draft", current_version=1, created_by=self.owner)
+            for i in range(51)
+        ])
+        response = self.api.get("/api/providers/connections/?category=registrars")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["id"] for row in response.data["results"]], [str(registrar.pk)])
+        self.assertEqual(response.data["results"][0]["verification_status"], "awaiting_verification")
+        self.assertFalse(response.data["execution_enabled"])

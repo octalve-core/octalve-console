@@ -6,7 +6,7 @@ const source=read("connection-readback.ts"),hook=read("useConnectionOverview.ts"
 const store=read("IntegrationStore.tsx"),sheet=read("ProviderSideSheet.tsx"),card=read("ProviderCard.tsx");
 const setup=read("SecureConnectionSetup.tsx"),verify=read("SavedConnectionActions.tsx"),
  enrollment=read("ProviderVaultEnrollment.tsx");
-assert.ok(source.includes('api.get<ConnectionResponse>("/providers/connections/")'));
+assert.ok(source.includes('api.get<ConnectionResponse>("/providers/connections/"+')&&source.includes('?category='));
 assert.ok(source.includes('api.get<SchemaResponse>("/providers/connections/schemas/")'));
 assert.ok(source.includes("execution_enabled!==false"));
 assert.ok(hook.includes('status:"unavailable"'));
