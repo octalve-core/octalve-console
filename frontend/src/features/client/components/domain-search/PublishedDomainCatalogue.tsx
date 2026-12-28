@@ -1,6 +1,11 @@
-import {PublishedExtensionGrid} from "@/components/shared-commerce/DomainCommerce";
-import type {ReactNode} from "react";
+"use client";
+import {useState,type ReactNode} from "react";
+import {Search,ArrowRight} from "lucide-react";
 import {formatDomainPrice,type PublishedDomainPrice} from "./domain-types";
 export function PublishedDomainCatalogue({prices,currency,selected,onSelect,renderAction}:{prices:PublishedDomainPrice[];currency:string;selected?:string;onSelect:(tld:string)=>void;renderAction?:(tld:string)=>ReactNode}){
- return <PublishedExtensionGrid prices={prices.filter(p=>/^\.[a-z0-9.-]{2,30}$/.test(p.tld)&&Number(p.registration_price)>0).map(p=>({tld:p.tld,price:formatDomainPrice(p.registration_price,currency),renewal:Number(p.renewal_price)>0?formatDomainPrice(p.renewal_price,currency):undefined}))} selected={selected} onSelect={onSelect} renderAction={renderAction}/>;
+ const [query,setQuery]=useState("");
+ const rows=prices.filter(p=>/^\.[a-z0-9.-]{2,50}$/.test(p.tld)&&Number(p.registration_price)>0&&p.tld.includes(query.toLowerCase().trim()));
+ const display=(price:string|null|undefined)=>price&&Number(price)>0?formatDomainPrice(price,currency):"—";
+ return <section className="min-w-0 space-y-3 text-slate-800"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-medium">Compare domain prices</h2><label className="relative"><span className="sr-only">Filter domain extensions</span><Search className="absolute left-3 top-3.5 size-4 text-slate-500"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find an extension" className="min-h-11 rounded-lg border border-slate-200 pl-9 pr-3 text-sm"/></label></div>
+ <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[540px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="p-4">Extension</th><th className="p-4">Registration / year</th><th className="p-4">Renewal / year</th><th className="p-4">Transfer</th><th className="p-4"><span className="sr-only">Search</span></th></tr></thead><tbody>{rows.map(p=><tr key={p.tld} className={"border-t border-slate-200 "+(selected===p.tld?"bg-blue-50/50":"hover:bg-slate-50")}><td className="p-4 font-semibold">{p.tld}</td><td className="p-4 font-semibold tabular-nums">{display(p.registration_price)}</td><td className="p-4 tabular-nums">{display(p.renewal_price)}</td><td className="p-4 tabular-nums">{display(p.transfer_price)}</td><td className="p-4"><button type="button" onClick={()=>onSelect(p.tld)} aria-pressed={selected===p.tld} className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-blue-700">Search <ArrowRight className="size-4"/></button>{renderAction?.(p.tld)}</td></tr>)}{!rows.length?<tr><td colSpan={5} className="p-8 text-center text-slate-500">No matching extensions.</td></tr>:null}</tbody></table></div></section>;
 }

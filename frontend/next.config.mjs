@@ -2,6 +2,10 @@
 const nextConfig = {
   reactStrictMode: true,
 
+  async redirects() {
+    return [{source: "/admin/settings/domain-pricing", destination: "/admin/domain-pricing", permanent: true}];
+  },
+
   async headers() {
     return [
       {

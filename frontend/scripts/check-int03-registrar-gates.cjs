@@ -24,9 +24,9 @@ assert.ok(transport.includes('f"/accounts/{self.account_id}/registrar/domain-che
  !transport.includes('f"/accounts/{self.account_id}/registrar/registrations"') &&
  transport.includes('MAX_DNS_RECORDS = 1000') &&
  transport.includes('f"/zones/{zone_id}/dns_records?page={page}&per_page={DNS_PAGE_SIZE}"'));
-assert.ok(quote.includes('type="password"') && quote.includes('name="totp_code"') &&
+assert.ok(quote.includes('SensitiveActionDialog') && read('frontend/src/components/design-system/SensitiveActionDialog.tsx').includes('name="totp_code"') &&
  quote.includes("response.registration_enabled!==false") &&
- quote.includes('supplier costs, not Octalve sale prices') &&
+ quote.includes('Retrieve current supplier costs') &&
  !/localStorage|sessionStorage|window\.open|NEXT_PUBLIC_/.test(quote));
 assert.ok(sheet.includes('item.slug==="cloudflare-registrar-live"') &&
  catalog.includes('"slug": "cloudflare-registrar-live"'));

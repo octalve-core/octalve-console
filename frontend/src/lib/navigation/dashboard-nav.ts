@@ -86,6 +86,12 @@ export const adminNavGroups: DashboardNavGroup[] = [
         description: "Pricing and billing cycles",
       },
       {
+        label: "Domain TLDs",
+        href: "/admin/domain-pricing",
+        icon: "globe2",
+        description: "Domain extensions, supplier costs and retail pricing",
+      },
+      {
         label: "Orders",
         href: routes.admin.orders,
         icon: "shoppingCart",

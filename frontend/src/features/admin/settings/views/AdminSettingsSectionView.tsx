@@ -9,7 +9,6 @@ import {PrivilegedPasskeyPanel} from "@/features/auth/components/PrivilegedPassk
 import {AccountEmailVerificationPanel} from "../components/AccountEmailVerificationPanel";
 import {ProviderVaultEnrollment} from "../../integrations/ProviderVaultEnrollment";
 import {ConsoleTaxEditor} from "../components/ConsoleTaxEditor";
-import {DomainRateCardSettings} from "../components/DomainRateCardSettings";
 import {HostingRenewalPolicy} from "../components/HostingRenewalPolicy";
 import {OperationalSettingsStatus} from "../components/OperationalSettingsStatus";
 import {getAdminSettingsItem,type AdminSettingsKey} from "../data/admin-settings-config";
@@ -24,7 +23,6 @@ export function AdminSettingsSectionView({section}:{section:AdminSettingsKey}){
     {["general","theme","invoices","mail"].includes(section)?
       <ConsolePolicyEditor section={section}/>:
       section==="tax"?<ConsoleTaxEditor/>:
-      section==="domain-pricing"?<DomainRateCardSettings/>:
       section==="notifications"?null:<OperationalSettingsStatus section={section}/>}
     {(section==="cron-jobs"||section==="invoices")?<HostingRenewalPolicy/>:null}
     {(section==="mail"||section==="notifications")?<MailTemplateWorkbench/>:null}

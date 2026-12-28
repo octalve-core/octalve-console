@@ -186,6 +186,12 @@
       "fixtureRequired": false
     },
     {
+      "route": "/admin/domain-pricing",
+      "role": "admin",
+      "source": "frontend/src/app/admin/domain-pricing/page.tsx",
+      "fixtureRequired": false
+    },
+    {
       "route": "/admin/gateways",
       "role": "admin",
       "source": "frontend/src/app/admin/gateways/page.tsx",
@@ -357,12 +363,6 @@
       "route": "/admin/settings/cron-jobs",
       "role": "admin",
       "source": "frontend/src/app/admin/settings/cron-jobs/page.tsx",
-      "fixtureRequired": false
-    },
-    {
-      "route": "/admin/settings/domain-pricing",
-      "role": "admin",
-      "source": "frontend/src/app/admin/settings/domain-pricing/page.tsx",
       "fixtureRequired": false
     },
     {

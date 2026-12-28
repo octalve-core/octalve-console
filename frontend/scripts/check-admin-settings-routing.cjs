@@ -13,8 +13,8 @@ assert.match(nav,/href:\s*routes\.admin\.settings/);
 assert.match(routes,/settings:\s*"\/admin\/settings"/);
 assert.match(layout,/RoleGuard allowed=\{\["admin"\]\}/);
 const keys=[...config.matchAll(/key:\s*"([a-z-]+)",\s*\n\s*title:/g)].map(x=>x[1]);
-assert.equal(keys.length,15,"Expected all 15 Admin Settings sections");
-assert.equal(new Set(keys).size,15,"Duplicate Admin Settings sections");
+assert.equal(keys.length,14,"Expected all 14 Admin Settings sections");
+assert.equal(new Set(keys).size,14,"Duplicate Admin Settings sections");
 for(const key of keys){
  const href="/admin/settings/"+key;
  assert.ok(config.includes('href: "'+href+'"'),"Settings link missing: "+key);
@@ -22,6 +22,12 @@ for(const key of keys){
  const route=get(path.join("app",href.slice(1),"page.tsx"));
  if(key!=="notifications")assert.ok(route.includes('section="'+key+'"'),"Wrong view section for "+href);
 }
+assert.ok(!keys.includes("domain-pricing"),"Domain pricing belongs to Commerce");
+assert.match(nav,/title: "Commerce"[\s\S]*?label: "Domain TLDs"[\s\S]*?href: "\/admin\/domain-pricing"/);
+assert.ok(fs.existsSync(path.join(root,"app/admin/domain-pricing/page.tsx")));
+const pricing=get("features/admin/settings/components/DomainRateCardSettings.tsx");
+assert.ok(pricing.includes("SensitiveActionDialog")&&!pricing.includes('name="confirm_password"')&&!pricing.includes('name="totp_code"'));
+assert.ok(pricing.includes('["1","2","3","5","10"]')&&pricing.includes("Supplier costs"));
 const targets=[...links.matchAll(/href:"(\/admin\/[^"]+)"/g)].map(x=>x[1]);
 assert.ok(targets.includes("/admin/servers")&&targets.includes("/admin/gateways")&&targets.includes("/admin/billing/domains"),
  "Hosting, payment and domain management must be distinct");
@@ -31,4 +37,4 @@ assert.ok(!notifications.includes("createHref:"),"Unqualified notification templ
 assert.ok(!newPage.includes("AdminOperationEditorView")&&newPage.includes('redirect("/admin/settings/notifications")'),
  "Legacy notification create link must fail safe to list");
 assert.ok(!config.includes('status: "Ready"'),"Static Settings overview incorrectly claims operational readiness");
-console.log("PASS: 15 admin-only Settings routes, valid management links, separate provider/gateway/domain paths, no unqualified notification Save.");
+console.log("PASS: 14 admin-only Settings routes and Commerce TLD route, valid management links, separate provider/gateway/domain paths, no unqualified notification Save.");

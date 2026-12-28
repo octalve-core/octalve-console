@@ -121,3 +121,70 @@ def verify_registrar_access(adapter, public, secret, environment, *, session_fac
         raise ProviderReadbackFailed() from None
     finally:
         session.close()
+
+
+def _namecheap_price_table(root, tld):
+    """Parse only the requested product's exact one-year prices.
+
+    Longer duration prices are not interpreted as totals without a qualified
+    provider-specific duration contract. This inventory is never a live quote.
+    """
+    ns = "{http://api.namecheap.com/xml.response}" if root.tag.startswith("{") else ""
+    if root.tag != ns + "ApiResponse" or root.get("Status") != "OK":
+        raise ProviderReadbackFailed()
+    command = root.find(ns + "CommandResponse")
+    if command is None or command.get("Type") != "namecheap.users.getPricing":
+        raise ProviderReadbackFailed()
+    result = command.find(ns + "UserGetPricingResult")
+    if result is None:
+        raise ProviderReadbackFailed()
+    operations = {"REGISTER": "registration", "RENEW": "renewal", "TRANSFER": "transfer"}
+    prices, currencies = {}, set()
+    for product_type in result.findall(ns + "ProductType"):
+        if product_type.get("Name") != "DOMAIN":
+            continue
+        for category in product_type.findall(ns + "ProductCategory"):
+            op = operations.get(category.get("Name"))
+            if not op:
+                continue
+            for product in category.findall(ns + "Product"):
+                if product.get("Name", "").lower() != tld.lstrip("."):
+                    continue
+                for price in product.findall(ns + "Price"):
+                    if price.get("Duration") != "1" or price.get("DurationType") != "YEAR":
+                        continue
+                    currency = price.get("Currency", "")
+                    amount = _amount(price.get("Price"))
+                    if op in prices or not re.fullmatch(r"[A-Z]{3}", currency) or amount <= 0:
+                        raise ProviderReadbackFailed()
+                    prices[op] = str(amount)
+                    currencies.add(currency)
+    if not {"registration", "renewal"} <= prices.keys() or len(currencies) != 1:
+        raise ProviderReadbackFailed()
+    return {"currency": currencies.pop(), **{op + "_cost": amount for op, amount in prices.items()}}
+
+
+@sensitive_variables("secret", "session", "response", "params")
+def namecheap_price_inventory(public, secret, tld, *, session_factory=None):
+    """Fixed live origin, standard extensions only, no domain mutation."""
+    from .registrar_names import STANDARD_TLDS
+    if tld not in {"." + suffix for suffix in STANDARD_TLDS}:
+        raise ProviderReadbackFailed()
+    session = (session_factory or requests.Session)()
+    session.trust_env = False
+    session.headers.clear()
+    try:
+        user = public["api_username"]
+        ip = ipaddress.IPv4Address(public["client_ip"])
+        if not ip.is_global or not re.fullmatch(r"[A-Za-z0-9_.-]{1,20}", user) or not 12 <= len(secret) <= 4096:
+            raise ProviderReadbackFailed()
+        params = {"ApiUser": user, "UserName": user, "ApiKey": secret, "ClientIp": str(ip),
+                  "Command": "namecheap.users.getPricing", "ProductType": "DOMAIN",
+                  "ProductCategory": "DOMAINS", "ProductName": tld[1:].upper()}
+        with session.get(NAMECHEAP["live"], params=params, timeout=(3, 8), verify=True,
+                         allow_redirects=False, stream=True) as response:
+            return _namecheap_price_table(_xml(response), tld)
+    except (requests.RequestException, ValueError, TypeError, KeyError, InvalidOperation, DefusedXmlException, ParseError):
+        raise ProviderReadbackFailed() from None
+    finally:
+        session.close()
