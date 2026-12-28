@@ -15,7 +15,7 @@ export function GlobalMarkupRule({scope,onRule}:{scope:"domains"|"hosting";onRul
   try{const saved=await api.post<MarkupRule>("/domains/admin/markup/"+scope+"/",{mode:rule.mode,amount:rule.amount,currency:rule.currency,expected_revision:rule.revision,...auth});setRule(saved);onRule(saved);setConfirm(false);setMessage("Default saved. Published prices remain unchanged.");}
   catch(e){setError(e instanceof Error?e.message:"Could not save the rule.");}finally{setBusy(false);}
  }
- return <section className="space-y-3"><h3 className="text-sm font-semibold">Global {scope==="domains"?"domain":"hosting"} markup</h3>
+ return <section className="space-y-3"><h3 className="text-sm font-medium">Global {scope==="domains"?"domain":"hosting"} markup</h3>
   {rule?<form onSubmit={prepare} className="flex flex-wrap items-end gap-3">
    <label className="min-w-36 flex-1 text-xs">Method<select className={field} value={rule.mode} onChange={e=>setRule({...rule,mode:e.target.value==="fixed"?"fixed":"percent"})}><option value="percent">Percentage</option><option value="fixed">Fixed amount</option></select></label>
    <label className="min-w-28 flex-1 text-xs">Markup {rule.mode==="percent"?"(%)":"("+rule.currency+")"}<input className={field} required type="number" min="0" max="99999999.99" step=".01" value={rule.amount} onChange={e=>setRule({...rule,amount:e.target.value})}/></label>
