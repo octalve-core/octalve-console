@@ -11,6 +11,8 @@ const choices=[
    note:"Include overdue and upcoming invoices in dashboard reminders."},
   {key:"domain_alerts",title:"Domain alerts on dashboard",
    note:"Include upcoming and recently expired domains in dashboard reminders."},
+  {key:"invoice_email_reminders",title:"Invoice email reminders",note:"Receive optional reminders for upcoming or overdue invoices."},
+  {key:"domain_email_reminders",title:"Domain renewal email reminders",note:"Receive optional advance reminders for domain renewals. Required registrar notices are separate."},
 ] as const;
 export function ClientNoticePreferences(){
   const [saved,setSaved]=useState<CustomerNoticePreferences|null>(null);
@@ -38,7 +40,7 @@ export function ClientNoticePreferences(){
     <h2 className="flex items-center gap-2 text-lg font-medium text-console-ink">
       <Bell className="h-5 w-5 text-console-primary" aria-hidden="true"/>Notifications</h2>
     <p className="mt-2 text-sm text-console-muted">
-      Choose which reminders appear on your dashboard. The Notifications inbox
+      Choose your dashboard and email reminders. The Notifications inbox
       always retains relevant account records, regardless of these display preferences.
     </p>
     {!draft?<p role="status" className="mt-4 text-sm text-console-muted">Loading preferences…</p>:<div className="mt-5 space-y-4">
@@ -55,7 +57,7 @@ export function ClientNoticePreferences(){
     {error?<p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>:null}
     {message?<p role="status" className="mt-3 text-sm text-emerald-700">{message}</p>:null}
     <p className="mt-4 text-xs text-console-muted">
-      Email reminders are not activated yet. Legal registrar notices are managed separately.
+      Security, payment confirmations, service lifecycle and legally required notices are not affected by reminder preferences.
     </p>
   </Panel>;
 }

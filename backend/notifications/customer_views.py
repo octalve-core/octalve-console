@@ -18,7 +18,7 @@ from domains.models import Domain
 from settings_registry.models import Setting
 
 STATE_KEY = "console_notices_v1"
-DEFAULTS = {"show_login_alerts": True, "invoice_alerts": True, "domain_alerts": True}
+DEFAULTS = {"show_login_alerts": True, "invoice_alerts": True, "domain_alerts": True, "invoice_email_reminders": True, "domain_email_reminders": True}
 MAX_READ_KEYS = 150
 
 
@@ -116,8 +116,18 @@ class CustomerInbox(APIView):
             "items": records,
             "unread_count": sum(not row["read"] for row in records),
             "preferences": state["preferences"],
-            "delivery": {"in_app": True, "email_reminders_enabled": False},
+            "delivery": {"in_app": True, "email_reminders_enabled": email_reminders_ready()},
         }, headers={"Cache-Control": "private, no-store"})
+
+
+def email_reminders_ready():
+    from settings_registry.mail_runtime import account_sender
+    from settings_registry.models import EmailTemplate
+    try:
+        return bool(account_sender() and EmailTemplate.objects.filter(
+            key__in=("invoice_due","invoice_overdue","domain_expiry_month","domain_expiry_week"),is_active=True).exists())
+    except Exception:
+        return False
 
 
 class CustomerNoticeRead(APIView):

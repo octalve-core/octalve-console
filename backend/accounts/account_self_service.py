@@ -87,6 +87,14 @@ class OwnProfileView(APIView):
 
 
 def email_transport_ready():
+    if not getattr(settings, "CLOUD_ACCOUNT_EMAIL_ENABLED", False):
+        return False
+    from settings_registry.mail_runtime import account_sender
+    try:
+        if account_sender():
+            return True
+    except Exception:
+        return False
     backend = getattr(settings, "EMAIL_BACKEND", "")
     from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "")
     # Account verification must never claim readiness for a file backend,
@@ -109,6 +117,15 @@ def email_transport_ready():
         and isinstance(port, int) and 1 <= port <= 65535
         and bool(tls) != bool(ssl)
     )
+
+
+def deliver_account_email(user,mail,link):
+    from settings_registry.mail_runtime import account_sender,send_account_message
+    sender=account_sender()
+    if sender:
+        return send_account_message(sender,user,mail,link)
+    return send_mail(mail["subject"],mail["body_text"],settings.DEFAULT_FROM_EMAIL,[user.email],
+                     fail_silently=False,html_message=mail["body_html"])
 
 
 def public_origin():
@@ -208,8 +225,7 @@ class PasswordRecoveryRequestView(APIView):
             try:
                 from settings_registry.mail_authority import authentication_message
                 mail=authentication_message("password_reset",user,link)
-                send_mail(mail["subject"],mail["body_text"],settings.DEFAULT_FROM_EMAIL, [user.email],
-                          fail_silently=False,html_message=mail["body_html"])
+                deliver_account_email(user,mail,link)
             except Exception:
                 # Same public result whether this email exists or the provider failed;
                 # operator monitoring must inspect delivery errors without logging tokens.
@@ -260,8 +276,7 @@ class EmailVerificationRequestView(APIView):
         try:
             from settings_registry.mail_authority import authentication_message
             mail=authentication_message("verify_email",user,link)
-            send_mail(mail["subject"],mail["body_text"],settings.DEFAULT_FROM_EMAIL,[user.email],
-                      fail_silently=False,html_message=mail["body_html"])
+            deliver_account_email(user,mail,link)
         except Exception as exc:
             return verification_delivery_failed(request, exc)
         return Response({"detail": "Verification instructions were sent."}, status=202)

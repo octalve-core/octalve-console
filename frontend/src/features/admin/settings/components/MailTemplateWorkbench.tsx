@@ -67,6 +67,14 @@ export function MailTemplateWorkbench(){
    setNotice(result.activated.length+" connected templates enabled."+(result.skipped.length?" "+result.skipped.length+" require content correction.":""));
   }catch{setError("Templates could not be enabled.");}finally{setSaving(false);}
  }
+ async function sendTest(){
+  if(!current||saving||dirty||!window.confirm("Send this saved email using the live sender to your own verified Super Admin address? No customer will be contacted."))return;
+  setSaving(true);setError("");setNotice("");
+  try{const result=await api.post<{recipient:string;status:string}>(endpoint+current.id+"/self-test/",{confirm:true});
+   setNotice("Test email queued for "+result.recipient+". Check Delivery history for acceptance and delivery.");void refreshDelivery();
+  }catch{setError("Test not queued. Check your verified administrator email, activated live sender and hourly test limit.");}
+  finally{setSaving(false);}
+ }
  async function duplicate(){if(!current||saving)return;setSaving(true);try{
   const result=await api.post<Template>(endpoint+current.id+"/duplicate/",{});setItems(rows=>[...rows,result]);choose(result);setNotice("Inactive copy created.");
  }catch{setError("Could not duplicate the template.");}finally{setSaving(false);}}
@@ -103,11 +111,11 @@ export function MailTemplateWorkbench(){
    </aside>
    <section className="min-w-0 bg-slate-50">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-console-line bg-white p-4">
-     <div><h2 className="text-sm font-medium">{current?.name||"New template"}</h2><p className="mt-1 text-xs text-console-muted">Preview with fictional customer data</p></div>
+     <div><h2 className="text-sm font-medium">{current?.name||"New template"}</h2><p className="mt-1 text-xs text-console-muted">Customer email preview</p></div>
      <div className="flex gap-1"><button type="button" aria-pressed={!mobile} onClick={()=>setMobile(false)} className={button+(!mobile?" !border-blue-300 !bg-blue-50 !text-console-primary":"")}><Monitor className="h-4 w-4"/>Desktop</button><button type="button" aria-pressed={mobile} onClick={()=>setMobile(true)} className={button+(mobile?" !border-blue-300 !bg-blue-50 !text-console-primary":"")}><Smartphone className="h-4 w-4"/>Mobile</button></div>
     </div>
     <div className="m-3 rounded-lg border border-console-line bg-white p-3 text-xs sm:m-4">
-     <p className="mb-2 text-console-muted">From <span className="ml-3 text-console-ink">Octalve Cloud</span></p><p className="break-words text-console-muted">Subject <span className="ml-2 text-console-ink">{preview?.subject||values.subject||"—"}</span></p>
+     <p className="mb-2 text-console-muted">From <span className="ml-3 text-console-ink">Octalve Cloud</span></p><p className="break-words text-console-muted">Subject <span className="ml-2 text-console-ink">{preview?.subject||values.subject||"—"}</span></p><p className="mt-2 break-words text-console-muted">Preview <span className="ml-2 text-console-ink">{values.preheader||"—"}</span></p>
     </div>
     <div className="px-2 pb-4 sm:px-4">{previewBusy?<p role="status" className="mb-2 text-center text-xs text-console-muted">Updating preview…</p>:null}
      {previewError?<p role="alert" className="p-4 text-center text-sm text-rose-700">{previewError}</p>:null}
@@ -125,7 +133,7 @@ export function MailTemplateWorkbench(){
     <div><p className="mb-2 text-xs font-medium text-console-muted">Personalization</p><div className="flex flex-wrap gap-1">{(current?.variables??variables).map(k=><button key={k} type="button" onClick={()=>insert(k)} className="rounded border border-blue-100 bg-blue-50 px-2 py-1 font-mono text-[10px] text-console-primary">{k}</button>)}</div></div>
     {current?.event_connected?<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={values.is_active} onChange={e=>setValues(v=>({...v,is_active:e.target.checked}))} className="h-4 w-4 accent-blue-600"/>Use for automated event</label>:<p className="rounded-lg bg-slate-50 p-3 text-xs text-console-muted">This template has no qualified automated trigger. Saving does not send a message.</p>}
     <button type="submit" disabled={saving||busy} className={primary+" w-full"}><Save className="h-4 w-4"/>{saving?"Saving…":"Save template"}</button>
-    {current?<div className="flex flex-wrap gap-2"><button type="button" disabled={saving||dirty} onClick={()=>void duplicate()} className={button}><Copy className="h-4 w-4"/>Duplicate</button><button type="button" onClick={()=>void showHistory()} className={button}><History className="h-4 w-4"/>History</button></div>:null}
+    {current?<div className="flex flex-wrap gap-2"><button type="button" disabled={saving||dirty} onClick={()=>void sendTest()} className={button}><MailCheck className="h-4 w-4"/>Send test to me</button><button type="button" disabled={saving||dirty} onClick={()=>void duplicate()} className={button}><Copy className="h-4 w-4"/>Duplicate</button><button type="button" onClick={()=>void showHistory()} className={button}><History className="h-4 w-4"/>History</button></div>:null}
     {historyOpen?<div className="space-y-2 rounded-lg border border-console-line p-3"><h3 className="text-sm font-medium">Revision history</h3>{history.length?history.map(r=><div key={r.id} className="flex items-center justify-between gap-2 border-b border-console-line py-2 text-xs"><span>Revision {r.revision}<span className="block text-console-muted">{new Date(r.created_at).toLocaleString()}</span></span><button type="button" className="text-console-primary" onClick={()=>restore(r)}>Load</button></div>):<p className="text-xs text-console-muted">No saved revisions.</p>}</div>:null}
    </form>
   </section>:<div className="space-y-4">

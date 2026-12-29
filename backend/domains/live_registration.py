@@ -365,6 +365,11 @@ def reconcile_confirmed(domain_id):
             if changed:
                 AuditLog.objects.create(actor=None,action="live_domain_registration_reconciled",entity_type="Domain",
                     entity_id=str(locked.pk),entity_name=locked.domain_name,details={"supplier_status":state,"expires_at":expires.isoformat()})
+            if changed and local=="expired" and state in ("expired","redemption_period","pending_delete") and expires<=timezone.now():
+                from settings_registry.mail_events import queue_domain_expired
+                AuditLog.objects.create(actor=None,action="domain_expiry_verified",entity_type="Domain",entity_id=str(locked.pk),
+                    entity_name=locked.domain_name,details={"expiry":int(expires.timestamp()),"supplier_status":state})
+                queue_domain_expired(locked)
         return "processed"
     except (RegistrationRefused,ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DatabaseError,KeyError,TypeError,ValueError,
             signing.BadSignature,Domain.DoesNotExist,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):

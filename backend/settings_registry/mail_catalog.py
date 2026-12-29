@@ -5,21 +5,21 @@ EVENTS = {
  "welcome": ("Welcome to Octalve Cloud", "Open Client Console", "/client", True),
  "verify_email": ("Verify your email address", "Verify email address", "", True),
  "password_reset": ("Reset your password", "Reset password", "", True),
- "security_alert": ("Important security notice", "Review account security", "/client", False),
+ "security_alert": ("Important security notice", "Review account security", "/client", True),
  "order_received": ("Your order has been received", "View orders", "/client/orders", True),
  "invoice_issued": ("Your invoice is ready", "View invoices", "/client/invoices", True),
  "payment_confirmed": ("Payment received", "View invoices", "/client/invoices", True),
  "payment_failed": ("Payment unsuccessful", "Review invoices", "/client/invoices", False),
- "refund": ("Your refund has been confirmed", "View transactions", "/client", False),
+ "refund": ("Your refund has been confirmed", "View transactions", "/client", True),
  "invoice_due": ("An invoice is due soon", "View invoices", "/client/invoices", True),
  "invoice_overdue": ("Your invoice is overdue", "Review invoices", "/client/invoices", True),
  "domain_active": ("Your domain is ready", "Manage domains", "/client/domains", True),
- "domain_transfer_pending": ("Domain transfer in progress", "Track transfer", "/client/domains", False),
+ "domain_transfer_pending": ("Domain transfer in progress", "Track transfer", "/client/domains", True),
  "domain_transfer_complete": ("Your domain transfer is complete", "Manage domains", "/client/domains", True),
  "domain_renewed": ("Your domain has been renewed", "Manage domains", "/client/domains", True),
  "domain_expiry_month": ("Your domain renewal is approaching", "Renew domain", "/client/domains", True),
  "domain_expiry_week": ("Your domain expires soon", "Renew domain", "/client/domains", True),
- "domain_expired": ("Your domain has expired", "Review domain", "/client/domains", False),
+ "domain_expired": ("Your domain has expired", "Review domain", "/client/domains", True),
  "hosting_ready": ("Your hosting is ready", "Manage hosting", "/client/services", True),
  "vps_ready": ("Your cloud server is ready", "Manage services", "/client/services", False),
  "ssl_ready": ("Your SSL certificate is ready", "View services", "/client/services", False),
@@ -48,6 +48,8 @@ TICKET = {"ticket.number"}
 def allowed_fields(key):
     if key not in EVENTS:
         return None
+    if key == "refund":
+        return COMMON | {"refund.amount","refund.reference"}
     if key == "payment_confirmed":
         return COMMON | INVOICE | ORDER
     if key=="invoice_due":
@@ -56,6 +58,8 @@ def allowed_fields(key):
         return COMMON | INVOICE
     if key in ("order_received","service_delayed"):
         return COMMON | ORDER
+    if key=="domain_transfer_pending":
+        return COMMON | {"domain.name"}
     if key.startswith("domain_"):
         return COMMON | DOMAIN
     if key=="hosting_ready":

@@ -5,7 +5,13 @@ from datetime import timedelta
 from .mail_authority import _transactional_event, invoice_values
 
 KEYS=("welcome","order_received","domain_active","domain_transfer_complete","domain_renewed",
-      "support_ticket_created","support_ticket","invoice_overdue","domain_expiry_month","domain_expiry_week")
+      "support_ticket_created","support_ticket","invoice_overdue","domain_expiry_month","domain_expiry_week","refund","domain_expired","security_alert","domain_transfer_pending")
+def reminder_allowed(user,key):
+    from notifications.customer_views import _state
+    pref={"invoice_due":"invoice_email_reminders","invoice_overdue":"invoice_email_reminders",
+          "domain_expiry_month":"domain_email_reminders","domain_expiry_week":"domain_email_reminders"}.get(key)
+    return not pref or _state(user)["preferences"][pref]
+
 def _client(user):
     return user.is_active and user.role=="client" and user.email_verified_at is not None
 
@@ -32,6 +38,35 @@ def queue_domain(domain,renewal_invoice=None):
         key="domain_transfer_complete" if domain.registration_type=="transfer" else "domain_active"
         event=f"domain:{domain.pk}:{key}"
     return _transactional_event(event,key,domain.client,domain_context(domain))
+
+def queue_security_change(user,kind):
+    import uuid
+    from audit.models import AuditLog
+    from django.db import transaction, DatabaseError
+    if not user.is_active or not user.email_verified_at or kind not in ("password","username"):
+        return False
+    try:
+        with transaction.atomic():
+            event=uuid.uuid4().hex
+            AuditLog.objects.create(actor=user,action="account_security_notice",entity_type="User",
+                 entity_id=str(user.pk),entity_name="Account security change",details={"event":event,"kind":kind})
+            return _transactional_event(f"security:{user.pk}:{event}","security_alert",user,{})
+    except DatabaseError:
+        return False
+
+def queue_transfer_pending(domain):
+    return _transactional_event(f"domain:{domain.pk}:transfer_pending","domain_transfer_pending",domain.client,
+                                {"domain.name":domain.domain_name})
+
+def queue_refund(row):
+    return _transactional_event(f"refund:{row.pk}:confirmed","refund",row.client,
+        {"refund.amount":f"{row.currency} {row.amount:,.2f}","refund.reference":row.reference})
+
+def queue_domain_expired(domain):
+    if domain.status!="expired" or not domain.expiry_date:
+        return False
+    return _transactional_event(f"domain:{domain.pk}:expired:{int(domain.expiry_date.timestamp())}",
+                                "domain_expired",domain.client,domain_context(domain))
 
 def queue_ticket(ticket,message=None):
     if message is not None and (message.is_internal or message.sender_role not in ("admin","staff")):
@@ -68,6 +103,54 @@ def current(message):
     from audit.models import AuditLog
     key=message.template.key
     event=message.idempotency_key
+    if key=="security_alert":
+        match=re.fullmatch(r"security:([1-9][0-9]{0,18}):([0-9a-f]{32})",event)
+        if not match:return False
+        user=get_user_model().objects.filter(pk=int(match[1]),is_active=True,email_verified_at__isnull=False).first()
+        return bool(user and user.email==message.recipient and AuditLog.objects.filter(
+            actor=user,action="account_security_notice",entity_type="User",entity_id=str(user.pk),
+            details__event=match[2],details__kind__in=("password","username")).exists())
+    if key=="domain_transfer_pending":
+        match=re.fullmatch(r"domain:([1-9][0-9]{0,18}):transfer_pending",event)
+        if not match:return False
+        domain=Domain.objects.select_related("client","order_item").filter(pk=int(match[1]),management_kind="registrar",registration_type="transfer",status__in=("pending","transfer_pending")).first()
+        if not domain or not _client(domain.client) or domain.client.email!=message.recipient:return False
+        try:
+            from domains.live_registration import KEY,SALT
+            entry=domain.metadata[KEY];grant=signing.loads(entry["grant"],salt=SALT)
+            return bool(entry["state"]=="uncertain" and entry["rc_stage"]=="registration_reserved"
+                    and entry.get("transfer_request_id") and grant["operation"]=="transfer" and grant["owner"]==domain.client_id
+                    and grant["item"]==domain.order_item_id and grant["order"]==domain.order_item.order_id and grant["domain"]==domain.domain_name
+                    and AuditLog.objects.filter(action="resellerclub_registration_stage",entity_type="Domain",entity_id=str(domain.pk),
+                        details__order=grant["order"],details__transfer_request_id=entry["transfer_request_id"]).exists())
+        except (KeyError,ValueError,TypeError,AttributeError,signing.BadSignature):return False
+    if key=="refund":
+        from payments.models import Transaction
+        from payments.refund_authority import original_authorized
+        match=re.fullmatch(r"refund:([1-9][0-9]{0,18}):confirmed",event)
+        if not match:return False
+        row=Transaction.objects.select_related("client","gateway").filter(pk=int(match[1]),transaction_type="refund",status="successful").first()
+        if not row or not _client(row.client) or row.client.email!=message.recipient or not row.gateway or row.gateway.test_mode:return False
+        meta=row.metadata
+        if not isinstance(meta,dict) or meta.get("provider_api_verified") is not True:return False
+        original=Transaction.objects.filter(pk=meta.get("original_payment_id"),client_id=row.client_id,invoice_id=row.invoice_id,gateway_id=row.gateway_id).first()
+        return bool(original and original_authorized(original,row.gateway) and AuditLog.objects.filter(
+            action="refund_ledger_recorded",entity_type="Transaction",entity_id=str(row.pk),
+            details__refund_id=meta.get("provider_refund_id"),details__currency=row.currency).exists())
+    if key=="domain_expired":
+        match=re.fullmatch(r"domain:([1-9][0-9]{0,18}):expired:([0-9]{1,12})",event)
+        if not match:return False
+        domain=Domain.objects.select_related("client","order_item").filter(pk=int(match[1]),management_kind="registrar",status="expired",is_active=False,expiry_date__lte=timezone.now()).first()
+        if not domain or not _client(domain.client) or domain.client.email!=message.recipient or not domain.provider_domain_id or int(domain.expiry_date.timestamp())!=int(match[2]):return False
+        try:
+            from domains.live_registration import KEY,SALT
+            entry=domain.metadata[KEY];grant=signing.loads(entry["grant"],salt=SALT)
+            return bool(entry["state"]=="confirmed" and grant["owner"]==domain.client_id and
+                    grant["domain"]==domain.domain_name and grant["item"]==domain.order_item_id and
+                    grant["order"]==domain.order_item.order_id and AuditLog.objects.filter(
+                    action="domain_expiry_verified",entity_type="Domain",entity_id=str(domain.pk),
+                    details__expiry=int(match[2])).exists())
+        except (KeyError,ValueError,TypeError,AttributeError,signing.BadSignature):return False
     if key=="welcome":
         match=re.fullmatch(r"customer:([1-9][0-9]{0,18}):welcome",event)
         if not match:return False
@@ -84,7 +167,7 @@ def current(message):
         match=re.fullmatch(r"invoice:([1-9][0-9]{0,18}):(due|overdue)",event)
         if not match or match[2]!=("due" if key=="invoice_due" else "overdue"):return False
         invoice=Invoice.objects.select_related("client","order").filter(pk=int(match[1])).first()
-        if not invoice_current(invoice,message.recipient) or invoice.status not in ("unpaid","partially_paid","overdue") or invoice.amount_due<=0:return False
+        if not invoice_current(invoice,message.recipient) or not reminder_allowed(invoice.client,key) or invoice.status not in ("unpaid","partially_paid","overdue") or invoice.amount_due<=0:return False
         return (timezone.now()<invoice.due_date<=timezone.now()+timedelta(days=7) if key=="invoice_due"
                 else timezone.now()-timedelta(days=7)<=invoice.due_date<=timezone.now())
     if key in ("domain_expiry_month","domain_expiry_week"):
@@ -93,7 +176,7 @@ def current(message):
         domain=Domain.objects.select_related("client","order_item").filter(pk=int(match[1]),management_kind="registrar",
                     status="active",is_active=True,expiry_date__gt=timezone.now()).first()
         if not domain or not _client(domain.client) or domain.client.email!=message.recipient or not domain.provider_domain_id:return False
-        if int(domain.expiry_date.timestamp())!=int(match[3]):return False
+        if not reminder_allowed(domain.client,key) or int(domain.expiry_date.timestamp())!=int(match[3]):return False
         days=(domain.expiry_date-timezone.now()).total_seconds()/86400
         if not ((7<days<=30) if key=="domain_expiry_month" else (0<days<=7)):return False
         try:
@@ -164,7 +247,7 @@ def queue_reminders(limit=10):
             client__is_active=True,client__email_verified_at__isnull=False,due_date__gt=lo,due_date__lte=hi).exclude(
             metadata__has_key="hosting_renewal_v1").annotate(notified=Exists(existing)).filter(notified=False).order_by("due_date","pk")[:limit]
         for invoice in rows:
-            if not invoice_current(invoice,invoice.client.email):continue
+            if not invoice_current(invoice,invoice.client.email) or not reminder_allowed(invoice.client,key):continue
             count+=int(_transactional_event(f"invoice:{invoice.pk}:{suffix}",key,invoice.client,{"invoice.number":invoice.invoice_number,
                       "invoice.due_date":timezone.localtime(invoice.due_date).strftime("%d %b %Y"),**invoice_values(invoice)}))
     # No large unbounded scan. Select the nearest qualifying expiry dates and

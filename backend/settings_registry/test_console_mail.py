@@ -202,3 +202,28 @@ class ConsoleMailPolicyTests(TestCase):
   self.assertFalse(EmailTemplate.objects.get(key="vps_ready").is_active)
   self.assertFalse(ConsoleMailOutbox.objects.exists())
   self.assertFalse(self.api.post(base+"activate-connected/",{"confirm":True},format="json").data["activated"])
+
+ def test_approved_design_uses_actual_invoice_amount_and_preserves_custom_copy(self):
+  template=EmailTemplate.objects.get(key="invoice_issued")
+  data={"customer.first_name":"Amara","invoice.number":"INV-123","invoice.due_date":"01 Jan 2027","invoice.amount_due":"NGN 7,321.98"}
+  rendered=render(template,data)
+  self.assertIn("NGN 7,321.98",rendered["body_html"])
+  self.assertNotIn("NGN 20,000.00",rendered["body_html"])
+  self.assertIn("Your invoice is ready",rendered["body_html"])
+  template.body_text="Our custom payment instructions."
+  self.assertIn("Our custom payment instructions.",render(template,data)["body_html"])
+
+ def test_self_test_is_bound_to_verified_owner_and_signed_message(self):
+  from .mail_test_send import queue_self_test,current_test
+  from unittest.mock import patch
+  template=EmailTemplate.objects.get(key="welcome")
+  with self.assertRaises(ValueError):queue_self_test(self.admin,template)
+  self.admin.email_verified_at=timezone.now()
+  self.admin.save(update_fields=["email_verified_at"])
+  with patch("services.commercial_scheduler.wake"):
+   msg=queue_self_test(self.admin,template)
+  self.assertTrue(current_test(msg))
+  self.assertEqual(msg.recipient,self.admin.email)
+  self.assertTrue(msg.subject.startswith("[Test]"))
+  msg.body_html+="modified"
+  self.assertFalse(current_test(msg))

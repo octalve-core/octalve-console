@@ -21,7 +21,7 @@ const checks={
  backend:["client=user","_client(request)","metadata","select_for_update()",
   "invoice_start","domain_start","amount_due__gt=0","expiry_date__lte=domain_end",
   'stage = "overdue"','stage = "expired"',"MAX_READ_KEYS",
-  'email_reminders_enabled": False',"_safe_community_link",
+  'email_reminders_enabled": email_reminders_ready()',"_safe_community_link",
   'group__key="general"',"is_public=True","is_encrypted=False"],
  api:["notices()","markNoticeRead(key:string)","noticePreferences()",
   "updateNoticePreferences(prefs:Partial<CustomerNoticePreferences>)","community()"],

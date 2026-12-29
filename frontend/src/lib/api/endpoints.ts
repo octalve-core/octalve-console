@@ -104,7 +104,7 @@ export type CustomerNotice = {
   title:string;description:string;date:string;href:string;read:boolean;
 };
 export type CustomerNoticePreferences = {
-  show_login_alerts:boolean;invoice_alerts:boolean;domain_alerts:boolean;
+  show_login_alerts:boolean;invoice_alerts:boolean;domain_alerts:boolean;invoice_email_reminders:boolean;domain_email_reminders:boolean;
 };
 export type CustomerNoticeInbox = {
   items:CustomerNotice[];unread_count:number;

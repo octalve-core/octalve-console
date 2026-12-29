@@ -7,7 +7,7 @@ TAGLINE = "Advancing businesses for greater growth."
 CONSOLE = "https://console.cloud.octalve.com"
 LOGO = CONSOLE + "/branding/octalve-cloud-logo.png"
 
-def email_layout(*, heading, text, preheader="", cta_label="", cta_url="", preview=False):
+def email_layout(*, heading, text, preheader="", cta_label="", cta_url="", preview=False, details=(), tone="blue"):
     # Only the server-supplied Octalve URL is eligible for a CTA. No arbitrary
     # URLs, markup, tracking pixel or template evaluation are accepted.
     if cta_url:
@@ -18,6 +18,15 @@ def email_layout(*, heading, text, preheader="", cta_label="", cta_url="", previ
     stripe = "".join(f'<td width="25%" bgcolor="{colour}" height="5" style="height:5px;font-size:0">&nbsp;</td>' for colour in COLOURS)
     body = "".join('<p style="font-size:14px;line-height:1.65;color:#435368;margin:0 0 14px;overflow-wrap:anywhere">' +
                    e(part).replace("\n","<br>")+"</p>" for part in text.split("\n\n"))
+    bg,fg,symbol={"green":("#e9f7f0","#128253","✓"),"orange":("#fff2e7","#aa5410","!"),"blue":("#eaf3ff","#0064d5","✦")}.get(tone,("#eaf3ff","#0064d5","✦"))
+    icon=f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px"><tr><td width="44" height="44" align="center" bgcolor="{bg}" style="border-radius:10px;font-size:24px;font-weight:bold;color:{fg}">{symbol}</td></tr></table>'
+    detail_html=""
+    if details:
+        detail_html='<table width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f8fb" style="margin:18px 0;border:1px solid #e2e8ef;border-radius:9px">'
+        for i,(label,value) in enumerate(details):
+            border="border-top:1px solid #e2e8ef;" if i else ""
+            detail_html+=f'<tr><td width="43%" style="padding:9px 13px;{border}font-size:12px;color:#657589;vertical-align:top">{e(label)}</td><td align="right" style="padding:9px 13px;{border}font-size:12px;font-weight:600;color:#132337;overflow-wrap:anywhere">{e(value)}</td></tr>'
+        detail_html+='</table>'
     logo = LOGO
     if preview:
         # Same bundled logo bytes as PDF, with no network needed in the sandbox.
@@ -39,7 +48,7 @@ def email_layout(*, heading, text, preheader="", cta_label="", cta_url="", previ
             '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#FFFFFF" style="max-width:620px;border:1px solid #E1E7EE;border-radius:8px">'
             f'<tr><td><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>{stripe}</tr></table></td></tr>'
             f'<tr><td style="padding:22px 24px;border-bottom:1px solid #E1E7EE"><img src="{e(logo)}" width="164" alt="Octalve Cloud" style="display:block;width:164px;max-width:100%;height:auto;border:0"></td></tr>'
-            f'<tr><td style="padding:24px"><h1 style="font-size:24px;line-height:1.3;letter-spacing:-.4px;color:#122030;margin:0 0 18px">{e(heading)}</h1>{body}{action}'
+            f'<tr><td style="padding:24px">{icon}<h1 style="font-size:24px;line-height:1.3;letter-spacing:-.4px;color:#122030;margin:0 0 18px">{e(heading)}</h1>{body}{detail_html}{action}'
             '<p style="font-size:13px;line-height:1.6;color:#435368;margin:18px 0 0">Need assistance? Our support team is available through your Client Console.</p>'
             '<p style="font-size:13px;line-height:1.6;color:#435368;margin:16px 0 0">Kind regards,<br><strong>The Octalve Cloud Team</strong></p></td></tr>'
             f'<tr><td bgcolor="#F2F6FA" style="padding:20px 24px;border-top:1px solid #E1E7EE"><strong style="font-size:12px;color:#122030">{TAGLINE}</strong>'
