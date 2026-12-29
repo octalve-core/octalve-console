@@ -26,6 +26,7 @@ from .web_risk import WebRiskUnavailable, lookup as web_risk_lookup
 from .resellerclub_sandbox import ResellerClubUnavailable, verify_sandbox, verify_credentials
 from .hosting_inventory import read_inventory, stage_inventory, ADAPTERS as HOSTING_ADAPTERS
 from .inventory import InventoryError
+from .nira_epp import EPPUnavailable
 
 class ProviderReadbackFailed(ValueError):
     def __str__(self):
@@ -159,6 +160,9 @@ def verify_connection(request,connection_id):
         elif row.adapter_key in ("namecheap", "opensrs"):
             from .extra_registrar_readback import verify_registrar_access
             proof = verify_registrar_access(row.adapter_key, row.public_settings, secrets["api_key"], row.environment)
+        elif row.adapter_key == "nira":
+            from .nira_epp import verify_access
+            proof = verify_access(row.public_settings, secrets, row.environment)
         elif row.adapter_key in ("spaceship", "dynadot"):
             from .modern_registrar_inventory import verify_access
             proof = verify_access(row.adapter_key, secrets, row.environment)
@@ -180,7 +184,7 @@ def verify_connection(request,connection_id):
             proof=paystack_readback(secrets["secret_key"],row.environment)
         else:
             raise ProviderReadbackFailed()
-    except (InventoryError,IntegrationConnection.DoesNotExist,ResellerClubUnavailable,CloudflareINT01Denied,ProviderReadbackFailed,WebRiskUnavailable,PublicGoogleUnavailable,VaultUnavailable,
+    except (EPPUnavailable,InventoryError,IntegrationConnection.DoesNotExist,ResellerClubUnavailable,CloudflareINT01Denied,ProviderReadbackFailed,WebRiskUnavailable,PublicGoogleUnavailable,VaultUnavailable,
             IntegrationCredentialVersion.DoesNotExist,KeyError,DatabaseError):
         return Response({"verified":False,"detail":"Credential readback failed or could not be certified."},
             status=503,headers={"Cache-Control":"private, no-store"})

@@ -5,8 +5,8 @@ const read=p=>fs.readFileSync(path.join(root,p),"utf8");
 const groups=["hosting","services","domains","email","cloud"];
 const content=groups.map(p=>read("catalog/"+p+".ts")).join("\n");
 const slugs=[...content.matchAll(/"slug": "([^"]+)"/g)].map(x=>x[1]);
-assert.equal(slugs.length,26);
-assert.equal(new Set(slugs).size,26);
+assert.equal(slugs.length,27);
+assert.equal(new Set(slugs).size,27);
 for(const x of ["INT-01","INT-02","backend secret storage","source-tested","versioned adapter","readback","credential draft schema","backend-only","int01_cloudflare_probe"]){
  assert.ok(!content.includes(x),"Technical development language leaked into provider copy: "+x);
 }
@@ -26,4 +26,4 @@ assert.ok(form.includes('cloudflareHelp')&&
  form.includes('name="totp_code"')&&
  form.includes('api.post<SavedDraft>("/providers/connections/",payload)'));
 assert.ok(!/localStorage|sessionStorage|NEXT_PUBLIC_/.test(form));
-console.log("PASS: all 26 provider summaries are clear, real Cloudflare IDs are explained, and existing credential protections remain intact.");
+console.log("PASS: all 27 provider summaries are clear, real Cloudflare IDs are explained, and existing credential protections remain intact.");

@@ -115,7 +115,7 @@ export function SecureConnectionSetup({item,onSaved}:{item:Integration;onSaved:(
        {item.slug==="cloudflare-dns"&&cloudflareHelp[key]?<span className="mt-1 block text-xs leading-5 text-console-muted">{cloudflareHelp[key]}</span>:null}
     </label>)}
    {schema.secret_fields.map(key=><label key={key} className="block text-xs"><KeyRound className="mr-1 inline h-3.5 w-3.5" aria-hidden="true"/>{labelFor(key)}
-     <input name={"sec_"+key} type="password" required minLength={key==="client_secret"?32:12}
+     <input name={"sec_"+key} type="password" required minLength={key==="client_secret"?32:key==="registry_password"?6:12}
       maxLength={4096} autoComplete="off" spellCheck={false} className={fieldStyle}/>
      {item.slug==="paystack"&&key==="secret_key"?<span className="mt-1 block text-xs text-console-muted">
       Enter the secret key for the account type selected above.

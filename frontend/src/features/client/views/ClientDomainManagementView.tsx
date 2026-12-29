@@ -14,6 +14,7 @@ import {ErrorState} from "@/components/feedback/ErrorState";
 import {LoadingState} from "@/components/feedback/LoadingState";
 import {clientApi,type DomainRenewalStatus,type LiveDomainDNS} from "@/lib/api/endpoints";
 import {DNSAuthorityCheck} from "@/components/domain/DNSAuthorityCheck";
+import {DomainWebsiteControls} from "../components/DomainWebsiteControls";
 import {ResellerClubControls} from "../components/ResellerClubControls";
 import {DNSWriteControls} from "@/components/domain/DNSWriteControls";
 import {useAutoSync} from "@/lib/hooks/useAutoSync";
@@ -198,6 +199,7 @@ export function ClientDomainManagementView({mode}: {mode:DomainManagementMode}){
               </>}
             </Panel>
           </WorkspaceGrid>:null}
+          {mode==="overview"?<DomainWebsiteControls key={id} domainId={id}/>:null}
           {mode==="dns"?<div className="space-y-4">
             {domain&&<DNSAuthorityCheck key={id} domainId={id} domainName={domain.name}/>}
             <Panel>
