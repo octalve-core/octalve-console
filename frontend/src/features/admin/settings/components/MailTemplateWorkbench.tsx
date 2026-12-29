@@ -71,7 +71,7 @@ export function MailTemplateWorkbench(){
   if(!current||saving||dirty||!window.confirm("Send this saved email using the live sender to your own verified Super Admin address? No customer will be contacted."))return;
   setSaving(true);setError("");setNotice("");
   try{const result=await api.post<{recipient:string;status:string}>(endpoint+current.id+"/self-test/",{confirm:true});
-   setNotice("Test email queued for "+result.recipient+". Check Delivery history for acceptance and delivery.");void refreshDelivery();
+   setNotice("Test email "+(result.status==="sent"?"accepted by sender":result.status.replaceAll("_"," "))+" for "+result.recipient+". Check Delivery history for confirmed delivery.");void refreshDelivery();
   }catch{setError("Test not queued. Check your verified administrator email, activated live sender and hourly test limit.");}
   finally{setSaving(false);}
  }

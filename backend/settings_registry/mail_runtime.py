@@ -118,6 +118,7 @@ def configure(row_id,sender,actor):
         current.save(update_fields=["updated_at"])
         payload={**_identity(current),"sender":sender,"sender_name":name,"reply_to":reply}
         active,keys=audit_keyring()
+        first_sender=not AuditLog.objects.filter(action=ACTION,entity_type="IntegrationConnection").exists()
         AuditLog.objects.create(actor=actor,action=ACTION,entity_type="IntegrationConnection",
             entity_id=str(current.pk),entity_name=row.adapter_key,
             details={"payload":payload,"key_id":active,"mac":_digest(payload,keys[active])})
@@ -126,6 +127,9 @@ def configure(row_id,sender,actor):
             details={"adapter":row.adapter_key,"credential_version":current.current_version,
                      "verified":True,"read_only":True,"execution_enabled":False,
                      "checked_at":timezone.now().isoformat()})
+        if first_sender:
+            from .mail_views import activate_new_sender_defaults
+            activate_new_sender_defaults(actor)
     return {"configured":True,"delivery_enabled":enabled()}
 
 
