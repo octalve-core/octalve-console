@@ -6,6 +6,7 @@ from django.db import transaction
 from .models import EmailTemplate, ConsoleMailOutbox
 from .communication_brand import CONSOLE, email_layout
 from .mail_catalog import EVENTS, allowed_fields
+from .mail_design import PRESETS, approved_default, effective_copy
 
 TOKENS={
  "customer.first_name":"Customer","customer.full_name":"Customer Name",
@@ -16,6 +17,7 @@ TOKENS={
  "service.renewal_date":"31 Oct 2026",
  "domain.renewal_date":"31 Oct 2027", "invoice.amount_due":"NGN 20,000.00",
  "invoice.total":"NGN 20,000.00", "invoice.currency":"NGN",
+ "refund.amount":"NGN 5,000.00","refund.reference":"REF-PREVIEW",
 }
 PATTERN=re.compile(r"{{\s*([a-z][a-z0-9_.]*)\s*}}")
 ANY_TOKEN=re.compile(r"{{|}}")
@@ -38,6 +40,9 @@ def validate_content(subject,body,*,key=None,heading="",preheader="",cta_label="
 
 def presentation(template):
     event=EVENTS.get(template.key, (template.name,"","",False))
+    design=approved_default(template)
+    if design:
+        return {"heading":design[1],"preheader":design[6],"cta_label":design[3]}
     data=template.metadata.get("presentation_v1",{}) if isinstance(template.metadata,dict) else {}
     if not isinstance(data,dict):
         data={}
@@ -46,7 +51,8 @@ def presentation(template):
 
 def render(template,context,*,sample=False,secure_url=""):
     fields=presentation(template)
-    validate_content(template.subject,template.body_text,key=template.key,**fields)
+    subject_copy,body_copy=effective_copy(template)
+    validate_content(subject_copy,body_copy,key=template.key,**fields)
     if not isinstance(context,dict) or set(context)-set(TOKENS):
         raise ValueError("Unsupported message variables.")
     def replace(match):
@@ -56,10 +62,10 @@ def render(template,context,*,sample=False,secure_url=""):
         return context[key]
     def expand(value):
         return PATTERN.sub(replace,value)
-    subject=expand(template.subject)
+    subject=expand(subject_copy)
     if "\r" in subject or "\n" in subject or len(subject)>255:
         raise ValueError("Message contains invalid header characters.")
-    text=expand(template.body_text)
+    text=expand(body_copy)
     route=EVENTS.get(template.key, ("","","",False))[2]
     url=secure_url or (CONSOLE+route if route else "")
     if sample and template.key in ("verify_email","password_reset"):
@@ -73,9 +79,17 @@ def render(template,context,*,sample=False,secure_url=""):
     if template.key in ("verify_email","password_reset") and url:
         label=label or EVENTS[template.key][1]
     plain=text + ("\n\n"+label+": "+url if label and url else "") + "\n\nThe Octalve Cloud Team"
+    design=PRESETS.get(template.key)
+    rows=[]
+    if design:
+        for k,v in design[4]:
+            if set(PATTERN.findall(v)) <= set(context):
+                rows.append((k,expand(v)))
+    if rows:
+        plain += "\n\n" + "\n".join(f"{k}: {v}" for k,v in rows)
     return {"subject":subject,"body_text":plain,
             "body_html":email_layout(heading=heading,text=text,preheader=preheader,
-                                      cta_label=label,cta_url=url,preview=sample)}
+                                      cta_label=label,cta_url=url,preview=sample,details=rows,tone=design[5] if design else "blue")}
 
 def preview(template):
     # Only bounded synthetic fixtures, never an actual client's data.

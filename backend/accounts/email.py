@@ -91,3 +91,19 @@ class UsernameChangedConfirmationEmail(email.UsernameChangedConfirmationEmail):
         context['frontend_url'] = settings.FRONTEND_URL
         context['app_name'] = 'Octalve'
         return context
+
+
+class SecurityChangeNotice(email.PasswordChangedConfirmationEmail):
+    """Djoser calls this only after a successful password mutation."""
+    change_kind = "password"
+
+    def send(self, to, *args, **kwargs):
+        user=self.context.get("user")
+        if not user or list(to)!=[user.email]:
+            return None
+        from settings_registry.mail_events import queue_security_change
+        queue_security_change(user,self.change_kind)
+
+
+class UsernameSecurityChangeNotice(SecurityChangeNotice):
+    change_kind = "username"

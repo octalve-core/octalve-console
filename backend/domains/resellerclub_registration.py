@@ -30,7 +30,10 @@ def update(domain,entry,grant,invoice,row,secret,changes):
         locked.metadata={**locked.metadata,KEY:new}
         locked.save(update_fields=["metadata","updated_at"])
         AuditLog.objects.create(actor=None,action="resellerclub_registration_stage",entity_type="Domain",
-            entity_id=str(locked.pk),entity_name=locked.domain_name,details={"stage":new.get("rc_stage"),"order":grant["order"]})
+            entity_id=str(locked.pk),entity_name=locked.domain_name,details={"stage":new.get("rc_stage"),"order":grant["order"],**({"transfer_request_id":new["transfer_request_id"]} if changes.get("transfer_request_id") else {})})
+        if changes.get("transfer_request_id"):
+            from settings_registry.mail_events import queue_transfer_pending
+            queue_transfer_pending(locked)
     return new
 
 def advance(domain,entry,grant,invoice,row,secret,adapter):
@@ -80,7 +83,8 @@ def advance(domain,entry,grant,invoice,row,secret,adapter):
         if load(grant["route"])[1]==secret:
             if transfer:
                 from .transfer_secret import open_code
-                adapter.transfer(domain.domain_name,entry["rc_customer"],entry["rc_contact"],open_code(domain),entry["rc_nameservers"])
+                receipt=adapter.transfer(domain.domain_name,entry["rc_customer"],entry["rc_contact"],open_code(domain),entry["rc_nameservers"])
+                update(domain,entry,grant,invoice,row,secret,{"transfer_request_id":receipt})
             else:
                 adapter.register(domain.domain_name,entry["rc_customer"],entry["rc_contact"],entry["rc_nameservers"])
         return "processed"

@@ -74,6 +74,8 @@ def record_processed(original,proof,*,event_id=None):
     AuditLog.objects.create(actor=None,action="refund_ledger_recorded",entity_type="Transaction",
         entity_id=str(row.pk),entity_name="Paystack refund ledger",details={"original_payment_id":original.pk,
         "refund_id":case,"amount_minor":proof["amount_minor"],"currency":original.currency})
+    from settings_registry.mail_events import queue_refund
+    queue_refund(row)
     return row
 
 def remote_disputes(original,key):

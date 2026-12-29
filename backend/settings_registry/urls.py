@@ -7,7 +7,7 @@ from .public_theme import ConsoleThemeView
 from .operational_status import ConsoleStatusView
 from .mail_sender_status import MailSenderReadiness
 from .mail_worker import MailDeliveryCronView
-from .mail_views import TemplateListView,TemplateDetailView,TemplateDuplicateView,TemplatePreviewView,NewTemplatePreviewView,TemplateBootstrapView,TemplateActivateConnectedView,TemplateRevisionHistoryView,OutboxDashboardView
+from .mail_views import TemplateSelfTestView,TemplateListView,TemplateDetailView,TemplateDuplicateView,TemplatePreviewView,NewTemplatePreviewView,TemplateBootstrapView,TemplateActivateConnectedView,TemplateRevisionHistoryView,OutboxDashboardView
 from rest_framework.routers import DefaultRouter
 from .views import (
     SettingGroupViewSet, SettingViewSet, EmailTemplateViewSet,
@@ -35,6 +35,7 @@ urlpatterns = [
     path('console-mail/templates/preview/',NewTemplatePreviewView.as_view(),name='console-mail-new-preview'),
     path('console-mail/templates/<int:pk>/',TemplateDetailView.as_view(),name='console-mail-template-detail'),
     path('console-mail/templates/<int:pk>/duplicate/',TemplateDuplicateView.as_view(),name='console-mail-template-duplicate'),
+    path('console-mail/templates/<int:pk>/self-test/',TemplateSelfTestView.as_view(),name='console-mail-self-test'),
     path('console-mail/templates/<int:pk>/preview/',TemplatePreviewView.as_view(),name='console-mail-template-preview'),
     path('console-mail/outbox/',OutboxDashboardView.as_view(),name='console-mail-outbox'),
     path('console-mail/templates/<int:pk>/history/',TemplateRevisionHistoryView.as_view(),name='console-mail-template-history'),

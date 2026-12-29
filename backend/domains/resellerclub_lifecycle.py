@@ -78,6 +78,12 @@ def reconcile(domain):
             done=(pending_protection.get("operation")=="transfer-lock" and locks and locks["transferLock"] is pending_protection.get("enabled")) or (pending_protection.get("operation")=="change-auth-code" and constant_time_compare(salted_hmac("octalve.epp.confirm."+pending_protection["nonce"],proof.get("auth_code",""),algorithm="sha256").hexdigest(),pending_protection.get("digest","")))
             if done: locked.metadata[PROTECTION]={"state":"confirmed","operation":pending_protection["operation"],"confirmed_at":timezone.now().isoformat()}
         locked.save(update_fields=["metadata","status","is_active","expiry_date","next_due_date","updated_at"])
+        if domain.status!="expired" and locked.status=="expired" and locked.expiry_date and locked.expiry_date<=timezone.now() and proof["status"] in ("Deleted","Archived","Pending Delete Restorable"):
+            from audit.models import AuditLog
+            from settings_registry.mail_events import queue_domain_expired
+            AuditLog.objects.create(actor=None,action="domain_expiry_verified",entity_type="Domain",entity_id=str(locked.pk),
+                entity_name=locked.domain_name,details={"expiry":int(locked.expiry_date.timestamp()),"supplier_status":proof["status"]})
+            queue_domain_expired(locked)
     return "processed"
 
 def owner(user,domain):

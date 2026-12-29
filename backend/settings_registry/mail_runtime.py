@@ -41,7 +41,7 @@ def _transport(adapter):
 ACTION = "mail_sender_policy_v1"
 ADAPTER = "brevo"
 from .mail_events import KEYS as COMMUNICATION_KEYS
-KEYS = COMMUNICATION_KEYS + ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored")
+KEYS = COMMUNICATION_KEYS + ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored", "service_renewal", "service_suspended", "service_restored")
 ID_PATTERN = re.compile(r"(?:invoice:([1-9][0-9]{0,18}):payment_confirmed|hosting_ready:v1:([1-9][0-9]{0,18}))\Z")
 
 
@@ -118,6 +118,7 @@ def configure(row_id,sender,actor):
         current.save(update_fields=["updated_at"])
         payload={**_identity(current),"sender":sender,"sender_name":name,"reply_to":reply}
         active,keys=audit_keyring()
+        first_sender=not AuditLog.objects.filter(action=ACTION,entity_type="IntegrationConnection").exists()
         AuditLog.objects.create(actor=actor,action=ACTION,entity_type="IntegrationConnection",
             entity_id=str(current.pk),entity_name=row.adapter_key,
             details={"payload":payload,"key_id":active,"mac":_digest(payload,keys[active])})
@@ -126,6 +127,9 @@ def configure(row_id,sender,actor):
             details={"adapter":row.adapter_key,"credential_version":current.current_version,
                      "verified":True,"read_only":True,"execution_enabled":False,
                      "checked_at":timezone.now().isoformat()})
+        if first_sender:
+            from .mail_views import activate_new_sender_defaults
+            activate_new_sender_defaults(actor)
     return {"configured":True,"delivery_enabled":enabled()}
 
 
@@ -155,13 +159,16 @@ def approved_policy(row):
 
 def current_message(message):
     """Do not send test receipts, changed recipients or unverified services."""
+    if message.idempotency_key.startswith("selftest:"):
+        from .mail_test_send import current_test
+        return message.audience=="transactional" and current_test(message)
     if (message.audience!="transactional" or not message.template.is_active
             or message.template.key not in KEYS):
         return False
     if message.template.key in COMMUNICATION_KEYS or (message.template.key=="invoice_due" and message.idempotency_key.endswith(":due")):
         from .mail_events import current
         return current(message)
-    if message.template.key in ("hosting_suspended","hosting_restored"):
+    if message.template.key in ("hosting_suspended","hosting_restored","service_suspended","service_restored"):
         from services.hosting_lifecycle import current_notice
         return current_notice(message)
     if message.template.key in ("hosting_cancellation_notice","hosting_termination_notice"):
@@ -176,7 +183,9 @@ def current_message(message):
         if not invoice or not invoice.client.is_active or invoice.client.email!=message.recipient:
             return False
         from services.renewals import reminder_context
-        return message.template.key==("invoice_issued" if renewal[2]=="issued" else "invoice_due") and reminder_context(invoice,issuance=renewal[2]=="issued") is not None
+        from .mail_events import reminder_allowed
+        if message.template.key in ("invoice_due","service_renewal") and not reminder_allowed(invoice.client,"invoice_due"):return False
+        return message.template.key in (("invoice_issued",) if renewal[2]=="issued" else ("invoice_due","service_renewal")) and reminder_context(invoice,issuance=renewal[2]=="issued") is not None
     match=ID_PATTERN.fullmatch(message.idempotency_key)
     if not match:
         return False
@@ -326,7 +335,7 @@ def expire_stale_queue(limit=20):
     """Expose expired unsent notices for review; never send obsolete content."""
     now=timezone.now()
     ids=list(ConsoleMailOutbox.objects.filter(status="queued",audience="transactional",
-        template__key__in=KEYS,created_at__lt=now-timedelta(days=7))
+        created_at__lt=now-timedelta(days=7)).filter(Q(template__key__in=KEYS)|Q(idempotency_key__startswith="selftest:"))
         .order_by("created_at","pk").values_list("pk",flat=True)[:min(max(int(limit),1),20)])
     return ConsoleMailOutbox.objects.filter(pk__in=ids,status="queued",
         created_at__lt=now-timedelta(days=7)).update(status="needs_review",
@@ -337,9 +346,11 @@ def run_due_mail(limit=2):
     result={"enabled":enabled(),"accepted":0,"held":0,"quarantined":0}
     if not result["enabled"]:
         return result
-    from .mail_events import queue_reminders
+    from .mail_events import queue_reminders,queue_delayed
+    from .mail_payment_failure import run_due as queue_failures
     try:
-        result["reminders"]=queue_reminders()
+        result["reminders"]=queue_reminders()+queue_delayed()
+        result["payment_failures"]=queue_failures()
     except DatabaseError:
         result["reminders"]=0
     result["quarantined"]=quarantine_expired_attempts(limit=20)
@@ -353,7 +364,7 @@ def run_due_mail(limit=2):
     senders=[sender]+([fallback] if fallback and fallback.name!=sender.name else [])
     now=timezone.now()
     ids=list(ConsoleMailOutbox.objects.filter(status="queued",audience="transactional",
-        template__key__in=KEYS,template__is_active=True,created_at__gte=now-timedelta(days=7))
+        created_at__gte=now-timedelta(days=7)).filter(Q(template__key__in=KEYS,template__is_active=True)|Q(idempotency_key__startswith="selftest:"))
         .filter(Q(next_attempt_at__isnull=True)|Q(next_attempt_at__lte=now))
         .order_by("created_at","pk").values_list("pk",flat=True)[:min(max(limit,1),2)])
     result["reconciled"]=reconcile_delivery(senders,limit=1)
@@ -382,3 +393,35 @@ def run_due_mail(limit=2):
         else:
             result["held"]+=1
     return result
+
+
+def account_sender():
+    """Resolve the existing approved sender; no second API key or SMTP copy."""
+    if not enabled():
+        return None
+    return configured_sender(_mail_settings()["primary_sender"])
+
+
+from django.views.decorators.debug import sensitive_variables
+@sensitive_variables("key","mail","link")
+def send_account_message(sender,user,mail,link):
+    """Immediate security-token email. Never persist the token or message body."""
+    row=IntegrationConnection.objects.get(pk=sender.row_id)
+    policy=approved_policy(row)
+    if not enabled() or policy!=sender.policy:
+        raise SenderRefused("Account sender changed.")
+    key=_key(row)
+    if _known_suppressed(user.email) or _suppression_readback(sender,user.email):
+        raise SenderRefused("Recipient unavailable.")
+    _transport(row.adapter_key)[0](row.public_settings["sending_domain"],policy["sender"],key)
+    latest=IntegrationConnection.objects.get(pk=row.pk)
+    if _identity(latest)!=_identity(row) or approved_policy(latest)!=policy or _key(latest)!=key:
+        raise SenderRefused("Account sender changed.")
+    fresh=type(user).objects.filter(pk=user.pk,is_active=True,email=user.email).first()
+    if not fresh or fresh.get_session_auth_hash()!=user.get_session_auth_hash():
+        raise SenderRefused("Account changed.")
+    result=_transport(row.adapter_key)[1](key=key,sender=policy["sender"],sender_name=policy["sender_name"],
+        reply_to=policy["reply_to"],recipient=user.email,
+        idempotency_key="account:"+hashlib.sha256(link.encode()).hexdigest(),**mail)
+    if result.outcome!="accepted":
+        raise SenderRefused("Account delivery not confirmed.")

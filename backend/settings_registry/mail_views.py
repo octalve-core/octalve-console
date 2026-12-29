@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from .console_views import SuperAdminSettings
 from .mail_authority import validate_content,preview,TOKENS,presentation
 from .mail_catalog import EVENTS,allowed_fields
+from .mail_design import effective_copy
 from .mail_defaults import DEFAULTS,ensure_templates
 from .models import EmailTemplate,EmailTemplateRevision,ConsoleMailOutbox
 
@@ -18,9 +19,10 @@ def revision(template):
     return hashlib.sha256((str(template.pk)+":"+template.updated_at.isoformat()).encode()).hexdigest()
 
 def serialize(template):
+    subject,body=effective_copy(template)
     return {"id":template.pk,"key":template.key,"name":template.name,
-            "category":template.category,"subject":template.subject,
-            "body_text":template.body_text,"is_active":template.is_active,
+            "category":template.category,"subject":subject,
+            "body_text":body,"is_active":template.is_active,
             **presentation(template),
             "event_connected":EVENTS.get(template.key,("","","",False))[3],
             "variables":sorted(allowed_fields(template.key) or TOKENS),
@@ -52,7 +54,9 @@ def apply_content(template,values):
     fields={**presentation(template),**{k:v for k,v in values.items() if k in ("heading","preheader","cta_label")}}
     if template.is_system and "category" in values and values["category"]!=template.category:
         raise ValueError("System event categories cannot be changed.")
-    validate_content(values.get("subject",template.subject),values.get("body_text",template.body_text),
+    subject,body=effective_copy(template)
+    template.subject,template.body_text=subject,body
+    validate_content(values.get("subject",subject),values.get("body_text",body),
                      key=template.key,**fields)
     for key,value in values.items():
         if key not in fields:
@@ -206,3 +210,56 @@ class TemplateActivateConnectedView(APIView):
                 revision=(latest.revision if latest else 0)+1,snapshot=snapshot(obj))
             activated.append(serialize(obj))
     return Response({"activated":activated,"skipped":skipped},headers={"Cache-Control":"private, no-store"})
+
+class TemplateSelfTestView(APIView):
+    permission_classes=[IsAuthenticated,SuperAdminSettings]
+    def post(self,request,pk):
+        if request.data!={"confirm":True}:
+            return Response({"detail":"Confirm delivery to your verified account address."},status=400)
+        from .mail_runtime import enabled, configured_sender, _mail_settings
+        from .mail_test_send import queue_self_test,attempt_self_test
+        from .brevo_transport import SenderRefused
+        from providers.connection_vault import VaultUnavailable
+        from django.db import DatabaseError
+        try:
+            sender=configured_sender(_mail_settings()["primary_sender"]) if enabled() else None
+            if not sender:
+                return Response({"detail":"Activate a verified live sender first."},status=409)
+            message=queue_self_test(request.user,get_object_or_404(EmailTemplate,pk=pk))
+            attempt_self_test(message,sender)
+            message.refresh_from_db(fields=["status"])
+        except ValueError as exc:
+            return Response({"detail":str(exc)},status=400)
+        except (SenderRefused,VaultUnavailable,DatabaseError,KeyError):
+            return Response({"detail":"Delivery authority unavailable."},status=409)
+        return Response({"id":message.pk,"status":message.status,"recipient":message.recipient},status=202)
+
+
+def activate_new_sender_defaults(actor):
+    """First authorized live sender: enable only untouched, connected system defaults.
+    Existing operator edits and marketing subscriptions are never overridden.
+    """
+    from .mail_design import approved_default
+    ensure_templates()
+    activated=0
+    with transaction.atomic():
+        keys=[key for key,event in EVENTS.items() if event[3]]
+        for item in EmailTemplate.objects.select_for_update().filter(key__in=keys,is_system=True,is_active=False).exclude(category="marketing").order_by("pk"):
+            latest=item.revisions.order_by("-revision").first()
+            if latest and latest.revision>1:
+                continue
+            if item.key in ("hosting_suspended","hosting_restored","hosting_cancellation_notice","hosting_termination_notice"):
+                baseline=DEFAULTS.get(item.key)
+                if not baseline or item.subject!=baseline[2] or item.body_text!="Hello {{customer.first_name}},\n\n"+baseline[3]:
+                    continue
+            elif not approved_default(item):
+                continue
+            try:
+                apply_content(item,{"is_active":True})
+            except ValueError:
+                continue
+            item.save()
+            EmailTemplateRevision.objects.create(template=item,actor=actor,
+                revision=(latest.revision if latest else 0)+1,snapshot=snapshot(item))
+            activated+=1
+    return activated

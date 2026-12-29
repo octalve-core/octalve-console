@@ -63,8 +63,8 @@ def current_notice(message):
         operation=match[3]
         return (record["state"]=="confirmed" and entry["service"]==service.pk and entry["owner"]==service.client_id
                 and entry["marker"]=="octalve-nonpayment-"+match[2] and entry["operation"]==operation
-                and ((operation=="suspend" and service.status=="suspended" and message.template.key=="hosting_suspended")
-                     or (operation=="restore" and service.status=="active" and message.template.key=="hosting_restored")))
+                and ((operation=="suspend" and service.status=="suspended" and message.template.key in ("hosting_suspended","service_suspended"))
+                     or (operation=="restore" and service.status=="active" and message.template.key in ("hosting_restored","service_restored"))))
     except (Service.DoesNotExist,RenewalRefused,KeyError,TypeError,ValueError):
         return False
 
@@ -191,8 +191,12 @@ def _complete(service_id,invoice_id,expected,observed):
         is_automatic=True,success=True,details={"invoice_id":invoice.pk,"verified":True})
     from settings_registry.mail_authority import _transactional_event
     operation=expected["operation"]
+    from settings_registry.models import EmailTemplate
+    specific="hosting_suspended" if operation=="suspend" else "hosting_restored"
+    generic="service_suspended" if operation=="suspend" else "service_restored"
+    chosen=specific if EmailTemplate.objects.filter(key=specific,is_active=True).exists() else generic
     _transactional_event(f"hosting_lifecycle:{service.pk}:{expected['marker'].rsplit('-',1)[-1]}:{operation}",
-        "hosting_suspended" if operation=="suspend" else "hosting_restored",service.client,
+        chosen,service.client,
         {"service.label":service.label,"invoice.number":str(invoice.invoice_number)})
     return True
 
