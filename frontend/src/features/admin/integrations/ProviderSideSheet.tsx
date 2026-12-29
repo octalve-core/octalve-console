@@ -35,7 +35,7 @@ export function ProviderSideSheet({item,onClose,drafts,overviewStatus,onSaved}:{
  </header>
  <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
   {overviewStatus!=="ready"?<div role="status" className="rounded-lg border border-console-line bg-slate-50 p-3 text-sm text-console-muted">
-   {overviewStatus==="loading"?"Refreshing connections…":"Saved connections are temporarily unavailable."}
+   {overviewStatus==="loading"?"Refreshing connections…":"Saved connections are temporarily unavailable. No new access has been confirmed."}
    {overviewStatus==="unavailable"?<button type="button" onClick={onSaved} className="ml-2 font-medium text-console-primary">Retry</button>:null}
   </div>:null}
   {showSaved?<div inert={overviewStatus!=="ready"} className="space-y-4">
