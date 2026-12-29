@@ -227,3 +227,11 @@ class ConsoleMailPolicyTests(TestCase):
   self.assertTrue(msg.subject.startswith("[Test]"))
   msg.body_html+="modified"
   self.assertFalse(current_test(msg))
+
+ def test_qualified_notice_does_not_accept_invented_payment_or_service(self):
+  from types import SimpleNamespace
+  from .mail_events import current
+  for key,event in (("payment_failed","payment:999999:failed"),("service_delayed","order:999999:service_delayed"),
+                    ("domain_transfer_pending","domain:999999:transfer_pending"),("refund","refund:999999:confirmed")):
+   msg=SimpleNamespace(template=SimpleNamespace(key=key),idempotency_key=event,recipient=self.customer.email)
+   self.assertFalse(current(msg))

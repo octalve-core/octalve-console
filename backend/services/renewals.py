@@ -295,7 +295,8 @@ def reminder_context(invoice, *, now=None, issuance=False):
 
 def queue_due_reminders(limit=10):
     from settings_registry.mail_authority import _transactional_event
-    from settings_registry.models import ConsoleMailOutbox
+    from settings_registry.models import ConsoleMailOutbox,EmailTemplate
+    from settings_registry.mail_events import reminder_allowed
     from django.db.models import Exists,OuterRef,CharField,Value
     from django.db.models.functions import Concat,Cast
     p=policy()
@@ -311,8 +312,9 @@ def queue_due_reminders(limit=10):
         with transaction.atomic():
             invoice=Invoice.objects.select_for_update().get(pk=pk)
             context=reminder_context(invoice,now=now)
-            if context:
-                count+=int(_transactional_event(f"invoice:{pk}:renewal_reminder","invoice_due",invoice.client,context))
+            if context and reminder_allowed(invoice.client,"invoice_due"):
+                key="service_renewal" if EmailTemplate.objects.filter(key="service_renewal",is_active=True).exists() else "invoice_due"
+                count+=int(_transactional_event(f"invoice:{pk}:renewal_reminder",key,invoice.client,context))
     return count
 
 def run_due(limit=10):

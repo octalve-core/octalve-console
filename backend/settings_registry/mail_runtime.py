@@ -41,7 +41,7 @@ def _transport(adapter):
 ACTION = "mail_sender_policy_v1"
 ADAPTER = "brevo"
 from .mail_events import KEYS as COMMUNICATION_KEYS
-KEYS = COMMUNICATION_KEYS + ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored")
+KEYS = COMMUNICATION_KEYS + ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored", "service_renewal", "service_suspended", "service_restored")
 ID_PATTERN = re.compile(r"(?:invoice:([1-9][0-9]{0,18}):payment_confirmed|hosting_ready:v1:([1-9][0-9]{0,18}))\Z")
 
 
@@ -164,7 +164,7 @@ def current_message(message):
     if message.template.key in COMMUNICATION_KEYS or (message.template.key=="invoice_due" and message.idempotency_key.endswith(":due")):
         from .mail_events import current
         return current(message)
-    if message.template.key in ("hosting_suspended","hosting_restored"):
+    if message.template.key in ("hosting_suspended","hosting_restored","service_suspended","service_restored"):
         from services.hosting_lifecycle import current_notice
         return current_notice(message)
     if message.template.key in ("hosting_cancellation_notice","hosting_termination_notice"):
@@ -180,8 +180,8 @@ def current_message(message):
             return False
         from services.renewals import reminder_context
         from .mail_events import reminder_allowed
-        if message.template.key=="invoice_due" and not reminder_allowed(invoice.client,"invoice_due"):return False
-        return message.template.key==("invoice_issued" if renewal[2]=="issued" else "invoice_due") and reminder_context(invoice,issuance=renewal[2]=="issued") is not None
+        if message.template.key in ("invoice_due","service_renewal") and not reminder_allowed(invoice.client,"invoice_due"):return False
+        return message.template.key in (("invoice_issued",) if renewal[2]=="issued" else ("invoice_due","service_renewal")) and reminder_context(invoice,issuance=renewal[2]=="issued") is not None
     match=ID_PATTERN.fullmatch(message.idempotency_key)
     if not match:
         return False
@@ -342,9 +342,11 @@ def run_due_mail(limit=2):
     result={"enabled":enabled(),"accepted":0,"held":0,"quarantined":0}
     if not result["enabled"]:
         return result
-    from .mail_events import queue_reminders
+    from .mail_events import queue_reminders,queue_delayed
+    from .mail_payment_failure import run_due as queue_failures
     try:
-        result["reminders"]=queue_reminders()
+        result["reminders"]=queue_reminders()+queue_delayed()
+        result["payment_failures"]=queue_failures()
     except DatabaseError:
         result["reminders"]=0
     result["quarantined"]=quarantine_expired_attempts(limit=20)

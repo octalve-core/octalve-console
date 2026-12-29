@@ -5,7 +5,7 @@ from datetime import timedelta
 from .mail_authority import _transactional_event, invoice_values
 
 KEYS=("welcome","order_received","domain_active","domain_transfer_complete","domain_renewed",
-      "support_ticket_created","support_ticket","invoice_overdue","domain_expiry_month","domain_expiry_week","refund","domain_expired","security_alert","domain_transfer_pending")
+      "support_ticket_created","support_ticket","invoice_overdue","domain_expiry_month","domain_expiry_week","refund","domain_expired","security_alert","domain_transfer_pending","payment_failed","service_delayed")
 def reminder_allowed(user,key):
     from notifications.customer_views import _state
     pref={"invoice_due":"invoice_email_reminders","invoice_overdue":"invoice_email_reminders",
@@ -103,6 +103,14 @@ def current(message):
     from audit.models import AuditLog
     key=message.template.key
     event=message.idempotency_key
+    if key=="payment_failed":
+        from .mail_payment_failure import current as failure_current
+        return failure_current(message)
+    if key=="service_delayed":
+        match=re.fullmatch(r"order:([1-9][0-9]{0,18}):service_delayed",event)
+        if not match:return False
+        invoice=Invoice.objects.select_related("client","order").filter(order_id=int(match[1])).first()
+        return bool(invoice and invoice_current(invoice,message.recipient) and delayed_order(invoice))
     if key=="security_alert":
         match=re.fullmatch(r"security:([1-9][0-9]{0,18}):([0-9a-f]{32})",event)
         if not match:return False
@@ -224,6 +232,35 @@ def current(message):
         return bool(match[2]=="reply" and match[3] and TicketMessage.objects.filter(
             pk=int(match[3]),ticket=ticket,is_internal=False,sender_role__in=("staff","admin")).exists())
     return False
+
+def delayed_order(invoice):
+    from provisioning.models import ProvisioningTask
+    from provisioning.authority import evaluate_payment_to_provisioning
+    from payments.models import Transaction
+    if invoice.status!="paid" or invoice.order.status!="paid":return False
+    payments=list(Transaction.objects.select_related("gateway").filter(invoice=invoice,status="successful",transaction_type="payment")[:2])
+    if len(payments)!=1 or not evaluate_payment_to_provisioning(invoice,payments[0]).approved:return False
+    return ProvisioningTask.objects.filter(order_id=invoice.order_id,service__client_id=invoice.client_id,
+        service__invoice_id=invoice.pk,service__status__in=("pending","provisioning"),action="provision",
+        status="pending_confirmation",metadata__authority="verified_paid_order",metadata__remote_create__state="dispatched_uncertain",
+        created_at__lte=timezone.now()-timedelta(hours=1)).exists()
+
+def queue_delayed(limit=5):
+    from billing.models import Invoice
+    from provisioning.models import ProvisioningTask
+    from django.db.models import Exists,OuterRef,Value,CharField
+    from django.db.models.functions import Concat,Cast
+    from .models import EmailTemplate,ConsoleMailOutbox
+    if not EmailTemplate.objects.filter(key="service_delayed",is_active=True).exists():return 0
+    pending=ProvisioningTask.objects.filter(order_id=OuterRef("order_id"),action="provision",status="pending_confirmation",
+        metadata__authority="verified_paid_order",metadata__remote_create__state="dispatched_uncertain",created_at__lte=timezone.now()-timedelta(hours=1))
+    already=ConsoleMailOutbox.objects.filter(idempotency_key=Concat(Value("order:"),Cast(OuterRef("order_id"),CharField()),Value(":service_delayed")))
+    rows=Invoice.objects.select_related("client","order").filter(status="paid",order__status="paid",client__email_verified_at__isnull=False,client__is_active=True).annotate(pending=Exists(pending),already=Exists(already)).filter(pending=True,already=False)
+    count=0
+    for inv in rows.order_by("pk")[:limit]:
+        if invoice_current(inv,inv.client.email) and delayed_order(inv):
+            count+=int(_transactional_event(f"order:{inv.order_id}:service_delayed","service_delayed",inv.client,{"order.number":str(inv.order.order_number)}))
+    return count
 
 def queue_reminders(limit=10):
     """Bounded notices from persisted due dates, no purchase or financial mutation.

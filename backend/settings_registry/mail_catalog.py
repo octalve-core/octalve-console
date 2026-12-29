@@ -9,7 +9,7 @@ EVENTS = {
  "order_received": ("Your order has been received", "View orders", "/client/orders", True),
  "invoice_issued": ("Your invoice is ready", "View invoices", "/client/invoices", True),
  "payment_confirmed": ("Payment received", "View invoices", "/client/invoices", True),
- "payment_failed": ("Payment unsuccessful", "Review invoices", "/client/invoices", False),
+ "payment_failed": ("Payment unsuccessful", "Review invoices", "/client/invoices", True),
  "refund": ("Your refund has been confirmed", "View transactions", "/client", True),
  "invoice_due": ("An invoice is due soon", "View invoices", "/client/invoices", True),
  "invoice_overdue": ("Your invoice is overdue", "Review invoices", "/client/invoices", True),
@@ -24,10 +24,10 @@ EVENTS = {
  "vps_ready": ("Your cloud server is ready", "Manage services", "/client/services", False),
  "ssl_ready": ("Your SSL certificate is ready", "View services", "/client/services", False),
  "email_ready": ("Your business email is ready", "Manage services", "/client/services", False),
- "service_delayed": ("We’re working on your service", "Track order", "/client/orders", False),
- "service_renewal": ("Your service renewal is approaching", "Review invoices", "/client/invoices", False),
- "service_suspended": ("Your service has been suspended", "Manage services", "/client/services", False),
- "service_restored": ("Your service has been restored", "Manage services", "/client/services", False),
+ "service_delayed": ("We’re working on your service", "Track order", "/client/orders", True),
+ "service_renewal": ("Your service renewal is approaching", "Review invoices", "/client/invoices", True),
+ "service_suspended": ("Your service has been suspended", "Manage services", "/client/services", True),
+ "service_restored": ("Your service has been restored", "Manage services", "/client/services", True),
  "support_ticket_created": ("We’re here to help", "View support", "/client/support", True),
  "support_ticket": ("You have a new support reply", "View support", "/client/support", True),
  "seasonal_greeting": ("Wishing you continued success", "Open Client Console", "/client", False),
@@ -54,7 +54,7 @@ def allowed_fields(key):
         return COMMON | INVOICE | ORDER
     if key=="invoice_due":
         return COMMON | INVOICE
-    if key in ("invoice_issued","invoice_overdue"):
+    if key in ("invoice_issued","invoice_overdue","payment_failed"):
         return COMMON | INVOICE
     if key in ("order_received","service_delayed"):
         return COMMON | ORDER
@@ -64,10 +64,12 @@ def allowed_fields(key):
         return COMMON | DOMAIN
     if key=="hosting_ready":
         return COMMON | SERVICE
-    if key in ("hosting_suspended","hosting_restored"):
+    if key in ("hosting_suspended","hosting_restored","service_suspended","service_restored"):
         return COMMON | {"service.label","invoice.number"}
     if key in ("hosting_cancellation_notice","hosting_termination_notice"):
         return COMMON | {"service.label","service.renewal_date"}
+    if key=="service_renewal":
+        return COMMON | INVOICE | {"service.label","service.renewal_date"}
     if key.startswith(("hosting_", "service_", "vps_", "ssl_", "email_ready")):
         return COMMON | SERVICE | {"invoice.number"}
     if key.startswith("support_"):
