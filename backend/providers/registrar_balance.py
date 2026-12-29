@@ -29,9 +29,9 @@ def _stored(row):
 
 
 def snapshot(row):
-    if row.state != "draft" or row.adapter_key not in ("spaceship", "dynadot"):
+    if row.state != "draft" or row.adapter_key not in ("spaceship", "dynadot", "nira"):
         return None
-    if row.adapter_key == "spaceship":
+    if row.adapter_key in ("spaceship", "nira"):
         return {"state": "unsupported"}
     value = _stored(row)
     if not value:

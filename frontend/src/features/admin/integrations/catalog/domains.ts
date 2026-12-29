@@ -121,6 +121,21 @@ export const domains:readonly Integration[]=[
   "stage": "Research"
  },
  {
+  "slug": "nira",
+  name: "NiRA Registry",
+  category: "Domains",
+  summary: "Connect your accredited .ng registry account.",
+  "documentation": "https://nira.org.ng/become-a-registrar/",
+  guide: "NiRA registrar accreditation and technical onboarding",
+  requirements: [
+   {label:"Registry host",guidance:"Use the EPP endpoint supplied by NiRA for your account."},
+   {label:"Registrar ID",guidance:"Enter the registrar identifier supplied by NiRA."},
+   {label:"Registry password",guidance:"Enter the EPP password, not your Octalve password.",sensitive:true}
+  ],
+  capabilities:["Authenticated registry connection. Sales require the approved NiRA transaction and tariff profile."],
+  stage:"Read-only"
+ },
+ {
   "slug": "spaceship",
   name: "Spaceship",
   category: "Domains",

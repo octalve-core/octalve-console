@@ -1,0 +1,25 @@
+# Dedicated public edge server only; NOT the Console/API reverse proxy.
+{
+    email {$OCTALVE_ACME_EMAIL}
+    strict_sni_host on
+    on_demand_tls {
+        ask http://127.0.0.1:9123/allow
+    }
+}
+https:// {
+    tls {
+        on_demand
+    }
+    rewrite * /serve
+    reverse_proxy 127.0.0.1:9123 {
+        header_up Host {host}
+    }
+}
+http:// {
+    # Only the separate proof-gated HTTPS origin may issue redirects or content.
+    # Caddy manages ACME HTTP challenges independently.
+    rewrite * /http
+    reverse_proxy 127.0.0.1:9123 {
+        header_up Host {host}
+    }
+}

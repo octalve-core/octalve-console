@@ -90,7 +90,7 @@ def finish(lane,token,result,failed=False):
         return
     # Only aggregate counters; never save arbitrary supplier payloads.
     metrics={k:v for k,v in result.items() if k in ("enabled","processed","staged","completed","held","accepted","quarantined",
-             "reconciled","issued","applied","reminders","suspended","restored","cancelled","terminated","recorded","expired","registrar_balance_checked","registrar_balance_unavailable")
+             "reconciled","issued","applied","reminders","suspended","restored","cancelled","terminated","recorded","expired","registrar_balance_checked","registrar_balance_unavailable","edge_checked","edge_unverified")
              and (type(v) is bool or type(v) is int and 0<=v<=10000)}
     state.update(lease="",lease_until="",completed_at=timezone.now().isoformat(),failed=bool(failed),metrics=metrics)
     row.value=json.dumps(state)
@@ -114,7 +114,8 @@ def run_lane(lane):
     elif lane=="usage":
         from services.usage_sync import run_due_usage
         from providers.registrar_balance import run_due as run_registrar_balances
-        return {**run_due_usage(2), **run_registrar_balances(2)}
+        from domains.domain_edge import run_due as run_domain_edge
+        return {**run_due_usage(2), **run_registrar_balances(2), **run_domain_edge(4)}
     else:
         raise ValueError("Unknown worker lane.")
     return run_due(2 if lane=="usage" else 1 if lane in ("provisioning","mail","lifecycle","cancellation") else 5)

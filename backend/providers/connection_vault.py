@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import transaction
 from rest_framework.exceptions import APIException
 
-EXTRA_IDENTITY_ADAPTERS = frozenset({"spaceship", "dynadot", "namecheap", "opensrs", "digitalocean", "hetzner", "vultr"})
+EXTRA_IDENTITY_ADAPTERS = frozenset({"nira", "spaceship", "dynadot", "namecheap", "opensrs", "digitalocean", "hetzner", "vultr"})
 
 class VaultUnavailable(APIException):
     status_code=503
@@ -102,7 +102,7 @@ def unseal_version(record):
             record.connection.public_settings,record.connection.environment)
         if payload.get("hosting_destination")!=destination:
             raise VaultUnavailable()
-        if record.connection.adapter_key in ("spaceship", "dynadot") and "supplier_identity" not in payload:
+        if record.connection.adapter_key in ("nira", "spaceship", "dynadot") and "supplier_identity" not in payload:
             raise VaultUnavailable()
         if "supplier_identity" in payload:
             if record.connection.adapter_key not in EXTRA_IDENTITY_ADAPTERS or payload["supplier_identity"] != {

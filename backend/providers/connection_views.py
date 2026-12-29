@@ -153,7 +153,7 @@ def connections(request):
             rows_query = IntegrationConnection.objects.order_by("-created_at","pk")
             if request.query_params.get("category") == "registrars":
                 rows_query = rows_query.filter(adapter_key__in=(
-                    "cloudflare-registrar", "cloudflare-registrar-live", "resellerclub", "namecheap", "opensrs", "spaceship", "dynadot"))
+                    "cloudflare-registrar", "cloudflare-registrar-live", "resellerclub", "namecheap", "opensrs", "spaceship", "dynadot", "nira"))
             rows=list(rows_query[:51])
         except (OperationalError, ProgrammingError):
             return Response({"detail":"Connection registry is not available yet."},status=503)
@@ -214,7 +214,7 @@ def rotate_connection(request, connection_id):
         old=IntegrationCredentialVersion.objects.select_for_update().get(connection=row,version=row.current_version,revoked_at__isnull=True)
         # Do not allow a fresh MFA rotation to silently bless a substituted
         # hosting destination. The old AEAD must authenticate it first.
-        if row.adapter_key in ("directadmin","cpanel-whm","namecheap","opensrs","spaceship","dynadot","digitalocean","hetzner","vultr"):
+        if row.adapter_key in ("directadmin","cpanel-whm","namecheap","opensrs","spaceship","dynadot","nira","digitalocean","hetzner","vultr"):
             unseal_version(old)
         encrypted=seal(row.adapter_key,row.pk,next_version,secrets,
             public_settings=row.public_settings,environment=row.environment)
