@@ -15,10 +15,10 @@ for(const value of [source,hook,store,sheet,card,setup,enrollment,verify]){
   "Provider secrets or connection data must not persist or escape to external window.");
 }
 assert.ok(store.includes("useConnectionOverview()")&&store.includes("Saved connections are temporarily unavailable."));
-assert.ok(sheet.includes("Awaiting verification")&&sheet.includes("Account creation, DNS changes and purchases require separate approval."));
+assert.ok(sheet.includes("Awaiting verification")&&sheet.includes("showSetup=overviewStatus")&&sheet.includes("Add connection"));
 assert.ok(sheet.includes("SecureConnectionSetup")&&sheet.includes("SavedConnectionActions"));
 assert.ok(setup.includes("api.post<SavedDraft>")&&setup.includes('"/providers/connections/"'));
-assert.ok(setup.includes('name={"sec_"+key} type="password"')&&setup.includes("form.reset()"));
+assert.ok(setup.includes('<CredentialInput key={key} label={labelFor(key)} name={"sec_"+key}')&&setup.includes("form.reset()"));
 assert.ok(setup.includes("ProviderVaultEnrollment")&&
  enrollment.includes('"/providers/security/stepup/enroll/"')&&
  enrollment.includes('"/providers/security/stepup/confirm/"'));

@@ -38,6 +38,70 @@ def login(page,role,target):
     assert any(c["name"]=="__Host-octalve_console_access" and c["secure"] and c["httpOnly"] for c in cookies), "Expected secure HttpOnly session cookie"
     assert page.evaluate("!localStorage.getItem('octalve_console_access_token') && !sessionStorage.getItem('octalve_console_access_token')")
 
+def qualify_integration_ui(page,width):
+    # Explicit synthetic browser contract: no supplier or live credential calls.
+    connection_id="11111111-1111-4111-8111-111111111111"
+    rows=[]
+    schema={"execution_enabled":False,"integrations":[{"key":"resend","name":"Resend","fields":{"sending_domain":"domain"},"secret_fields":["api_key"],"enabled_for_execution":False,"supports_verification":True}]}
+    def handle(route):
+        path=route.request.url.split("?")[0]
+        method=route.request.method
+        if path.endswith("/providers/connections/schemas/"):
+            route.fulfill(json=schema)
+        elif path.endswith("/providers/security/stepup/"):
+            route.fulfill(json={"verified":True,"kind":"totp","enrollment_available":False,"credential_submission_available":True,"approved_draft_adapters":["resend"],"provider_execution_enabled":False})
+        elif path.endswith("/providers/connections/") and method=="GET":
+            route.fulfill(json={"results":rows,"truncated":False,"execution_enabled":False})
+        elif path.endswith("/providers/connections/") and method=="POST":
+            body=route.request.post_data_json
+            assert body["secrets"]=={"api_key":"synthetic-only-key"} and body["totp_code"]=="001234"
+            assert body["confirm_password"]==PASSWORD and body["environment"]=="live"
+            rows.append({"id":connection_id,"adapter_key":"resend","label":"Synthetic Cloud Sender","environment":"live","state":"draft","credential_version":1,"credential_configured":True,"execution_enabled":False,"verification_status":"awaiting_verification","last_verified_at":None,"supports_verification":True})
+            route.fulfill(status=201,json=rows[0])
+        elif path.endswith("/"+connection_id+"/verify/") and method=="POST":
+            body=route.request.post_data_json
+            assert body=={"confirm_password":PASSWORD,"totp_code":"004567"}
+            rows[0].update(verification_status="verified",last_verified_at="2026-01-01T00:00:00Z")
+            route.fulfill(json={"verified":True,"adapter_key":"resend","credential_version":1,"execution_enabled":False,"checked_at":rows[0]["last_verified_at"],"evidence":{}})
+        else:
+            route.continue_()
+    page.route("**/api/cloud/providers/**",handle)
+    page.goto(BASE+"/admin/integrations?provider=resend",wait_until="domcontentloaded")
+    sheet=page.get_by_role("dialog")
+    key=sheet.get_by_label("API key",exact=True)
+    expect(key).to_be_visible(timeout=30000)
+    expect(key).to_have_attribute("type","password")
+    key.fill("synthetic-only-key")
+    sheet.get_by_role("button",name="Show API key",exact=True).click()
+    expect(key).to_have_attribute("type","text")
+    sheet.get_by_role("button",name="Hide API key",exact=True).click()
+    expect(key).to_have_attribute("type","password")
+    sheet.get_by_label("Connection name",exact=True).fill("Synthetic Cloud Sender")
+    sheet.get_by_label("Account type",exact=True).select_option("live")
+    sheet.get_by_label("Sending Domain",exact=True).fill("example.test")
+    sheet.get_by_label("Account password",exact=True).fill(PASSWORD)
+    sheet.get_by_role("button",name="Show Account password",exact=True).click()
+    expect(sheet.get_by_label("Account password",exact=True)).to_have_attribute("type","text")
+    sheet.get_by_label("Fresh authenticator code",exact=True).fill("001234")
+    capture(page,"integration-connect",width)
+    sheet.get_by_role("button",name="Save connection securely",exact=True).click()
+    expect(sheet.get_by_role("button",name="Verify access",exact=True)).to_be_visible(timeout=30000)
+    expect(key).to_have_count(0)
+    expect(sheet.get_by_role("button",name="Add connection",exact=True)).to_be_visible()
+    sheet.get_by_label("Current account password",exact=True).fill(PASSWORD)
+    sheet.get_by_label("Fresh authenticator code",exact=True).fill("004567")
+    capture(page,"integration-verify",width)
+    sheet.get_by_role("button",name="Verify access",exact=True).click()
+    expect(sheet.get_by_role("heading",name="Authorize transactional sender",exact=True)).to_be_visible(timeout=30000)
+    expect(sheet.get_by_role("button",name="Verify access",exact=True)).to_have_count(0)
+    expect(sheet.get_by_role("button",name="Recheck provider access",exact=True)).to_be_visible()
+    sheet.get_by_role("button",name="Add connection",exact=True).click()
+    expect(key).to_have_value("")
+    sheet.get_by_role("button",name="Cancel",exact=True).click()
+    expect(key).to_have_count(0)
+    capture(page,"integration-next-action",width)
+    page.unroute("**/api/cloud/providers/**",handle)
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
     for width,height in ((1440,900),(390,844)):
@@ -78,6 +142,7 @@ with sync_playwright() as pw:
             page.goto(BASE+"/admin/integrations",wait_until="domcontentloaded")
             expect(page.get_by_role("heading",name="Integration Store",exact=True)).to_be_visible(timeout=30000)
             capture(page,"admin-integrations",width)
+            qualify_integration_ui(page,width)
         with browser.new_context(viewport={"width":width,"height":height}) as client:
             page=client.new_page()
             login(page,"client","/client/services")

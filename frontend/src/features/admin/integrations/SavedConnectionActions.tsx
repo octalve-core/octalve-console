@@ -1,5 +1,6 @@
 "use client";
-import {useState,type FormEvent} from "react";
+import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
+import {useState,type FormEvent,type ReactNode} from "react";
 import {api} from "@/lib/api/client";
 import {HostingSupplierPolicy} from "./HostingSupplierPolicy";
 import {MailSenderPolicy} from "./MailSenderPolicy";
@@ -9,6 +10,10 @@ import type {DraftConnection} from "./connection-readback";
 
 type Receipt={verified:boolean;adapter_key:string;credential_version:number;
  execution_enabled:false;checked_at:string;evidence:Record<string,unknown>};
+function OptionalAction({title,children}:{title:string;children:ReactNode}){
+ const [open,setOpen]=useState(false);
+ return <div className="rounded-lg border border-console-line"><button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-sm font-medium">{title}<span aria-hidden="true">{open?"−":"+"}</span></button>{open?<div className="px-3 pb-3">{children}</div>:null}</div>;
+}
 export function SavedConnectionActions({connection,onVerified}:{
  connection:DraftConnection;onVerified?:()=>void;
 }){
@@ -37,21 +42,19 @@ export function SavedConnectionActions({connection,onVerified}:{
   }finally{setWorking(false);}
  }
  if(!supported||connection.state==="revoked")return null;
- return <><form autoComplete="off" onSubmit={check} className="mt-3 space-y-2 rounded-lg border border-console-line bg-white p-3">
+ const verification=<form autoComplete="off" onSubmit={check} className="mt-3 space-y-2 rounded-lg border border-console-line bg-white p-3">
   <p className="flex items-center gap-2 text-xs font-medium text-console-ink"><ShieldCheck className="h-4 w-4 text-console-primary" aria-hidden="true"/>Verify provider access</p>
-  <p className="text-xs leading-5 text-console-muted">{hosting?"Verify the hosting API and automatically import its technical packages for review. This does not create accounts or publish products.":"Confirm that Octalve Cloud can securely access this account. This check does not change settings or make purchases."}</p>
-  <label className="block text-xs text-console-ink">Current account password
-   <input type="password" name="password" autoComplete="off" required
-    className="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3"/></label>
-  <label className="block text-xs text-console-ink">Fresh authenticator code
-   <input name="totp" type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
-    autoComplete="one-time-code" required
-    className="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3"/></label>
-  <button type="submit" disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs font-medium text-console-primary disabled:opacity-50">
+  <p className="text-xs leading-5 text-console-muted">{hosting?"Verify access and import packages. No accounts are created.":"Read-only access check. No purchases or provider changes."}</p>
+  <CredentialInput label="Current account password" name="password" autoComplete="off" required
+    className="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3"/>
+  <AuthenticatorInput name="totp" label="Fresh authenticator code"/>
+  <button type="submit" disabled={working} className="min-h-11 w-full rounded-lg bg-console-primary px-3 text-sm font-medium text-white disabled:opacity-50">
    {working?"Verifying…":hosting?"Verify and import packages":"Verify access"}</button>
   {message?<p role={failed?"alert":"status"} className={"text-xs leading-5 "+(failed?"text-rose-700":"text-emerald-700")}>
    {failed?<AlertTriangle aria-hidden="true" className="mr-1 inline h-4 w-4"/>:null}{message}</p>:null}
- </form>{["cloudflare-registrar-live","resellerclub"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<><RegistrarExecutionPolicy connection={connection}/><RegistrarReauthorization connection={connection}/></>:null}{connection.adapter_key==="cloudflare-registrar-live"&&connection.environment==="live"&&connection.verification_status==="verified"?<RegistrarRegistrationReview connection={connection}/>:null}{connection.adapter_key==="resellerclub"&&connection.environment==="live"&&connection.verification_status==="verified"?<RegistrarRatePublication connection={connection}/>:null}{connection.adapter_key==="paystack"&&connection.environment==="live"&&connection.verification_status==="verified"?<PaystackLiveBinding connection={connection} onSaved={onVerified}/>:null}{["brevo","resend"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<MailSenderPolicy connection={connection} onSaved={onVerified}/>:null}{hosting&&connection.hosting_policy_available===true&&connection.environment==="live"&&connection.verification_status==="verified"?<HostingSupplierPolicy connection={connection} onSaved={onVerified}/>:null}</>;
+ </form>;
+ if(connection.verification_status!=="verified")return verification;
+ return <>{["cloudflare-registrar-live","resellerclub"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<><RegistrarExecutionPolicy connection={connection}/><OptionalAction title="Reauthorize existing domain"><RegistrarReauthorization connection={connection}/></OptionalAction></>:null}{connection.adapter_key==="cloudflare-registrar-live"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Registration status"><RegistrarRegistrationReview connection={connection}/></OptionalAction>:null}{connection.adapter_key==="resellerclub"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Supplier pricing and publication"><RegistrarRatePublication connection={connection}/></OptionalAction>:null}{connection.adapter_key==="paystack"&&connection.environment==="live"&&connection.verification_status==="verified"?<PaystackLiveBinding connection={connection} onSaved={onVerified}/>:null}{["brevo","resend"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<MailSenderPolicy connection={connection} onSaved={onVerified}/>:null}{hosting&&connection.hosting_policy_available===true&&connection.environment==="live"&&connection.verification_status==="verified"?<HostingSupplierPolicy connection={connection} onSaved={onVerified}/>:null}<OptionalAction title="Recheck provider access">{verification}</OptionalAction></>;
 }
 
 function RegistrarRegistrationReview({connection}:{connection:DraftConnection}){
@@ -67,10 +70,10 @@ function RegistrarRegistrationReview({connection}:{connection:DraftConnection}){
  const field="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3 text-sm";
  return <form onSubmit={read} className="mt-3 space-y-2 rounded-lg border border-console-line bg-white p-3">
   <h4 className="text-sm font-medium">Registrar registration review</h4>
-  <p className="text-xs text-console-muted">Check an exact .com or .net registration in this account. Does not create a domain or establish customer ownership.</p>
+  <p className="text-xs text-console-muted">Read-only .com or .net registration status; not proof of customer ownership.</p>
   <label className="block text-xs">Domain name<input name="domain" required maxLength={253} placeholder="example.com" className={field}/></label>
-  <label className="block text-xs">Current password<input name="password" type="password" required autoComplete="current-password" className={field}/></label>
-  <label className="block text-xs">Fresh authenticator code<input name="totp" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={field}/></label>
+  <CredentialInput label="Current password" name="password"  required autoComplete="current-password" className={field}/>
+  <AuthenticatorInput name="totp" label="Fresh authenticator code"/>
   <button type="submit" disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{working?"Checking…":"Read registration status"}</button>
   {error?<p role="alert" className="text-xs text-rose-700">Registration could not be verified.</p>:null}
   {result?<div role="status" className="break-words text-xs"><p>{result.domain_name} · {result.status.replaceAll("_"," ")}</p>{result.expires_at?<p>Registrar expiry: {new Date(result.expires_at).toLocaleDateString("en-GB")}</p>:null}</div>:null}
@@ -92,12 +95,12 @@ function RegistrarExecutionPolicy({connection}:{connection:DraftConnection}){
  const field="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3 text-sm";
  return <form onSubmit={save} className="mt-3 space-y-2 rounded-lg border border-console-line bg-white p-3">
  <h4 className="text-sm font-medium">Live registration authority</h4>
- <p className="text-xs text-console-muted">One-year reviewed standard generic domains (Cloudflare: .com/.net; ResellerClub: expanded generic extensions). Supplier billing and customer contact accuracy must be qualified. Enabling this allows independently paid orders to purchase real domains.</p>
+ <p className="text-xs text-console-muted">Allows real purchases for supported standard domains after verified payment.</p>
  <label className="block text-xs">Registration policy<select name="operation" required className={field}><option value="disable">Disabled</option><option value="enable">Enable paid registration</option></select></label>
  {connection.adapter_key==="resellerclub"?<label className="block text-xs">Initial nameservers (comma-separated, at least two)<input name="nameservers" required placeholder="ns1.example.com, ns2.example.com" className={field}/></label>:null}
  <label className="flex gap-2 text-xs"><input name="dedicated" type="checkbox" required/>This is a dedicated registrar account controlled by Octalve; no competing out-of-band registration requests.</label>
- <label className="block text-xs">Current password<input type="password" name="password" required autoComplete="current-password" className={field}/></label>
- <label className="block text-xs">Authenticator code<input name="totp" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={field}/></label>
+ <CredentialInput label="Current password" name="password" required autoComplete="current-password" className={field}/>
+ <AuthenticatorInput name="totp" label="Authenticator code"/>
  <button type="submit" disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{working?"Saving…":"Save registrar authority"}</button>
  {message?<p role={failed?"alert":"status"} className="text-xs">{message}</p>:null}
  </form>
@@ -132,11 +135,11 @@ function RegistrarRatePublication({connection}:{connection:DraftConnection}){
  }
  return <div className="mt-3 space-y-3 rounded-lg border border-console-line bg-white p-3">
   <h4 className="text-sm font-medium">ResellerClub pricing and publication</h4>
-  <p className="text-xs text-console-muted">Save a price draft in Catalogue, then read supplier costs for an available standard name. Publish approved NGN amounts only; the server rejects prices below supplier cost.</p>
+  <p className="text-xs text-console-muted">Retrieve a supplier quote and publish reviewed NGN prices. Prices below cost are rejected.</p>
   <form onSubmit={read} className="space-y-2">
    <label className="block text-xs">Available sample domain<input name="domain" placeholder="example-name.com" required className={field}/></label>
-   <label className="block text-xs">Password<input name="password" type="password" required autoComplete="current-password" className={field}/></label>
-   <label className="block text-xs">Authenticator<input name="totp" required pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={field}/></label>
+   <CredentialInput label="Password" name="password"  required autoComplete="current-password" className={field}/>
+   <AuthenticatorInput name="totp" label="Authenticator"/>
    <button type="submit" disabled={working} className="min-h-11 rounded-lg border px-3 text-xs">Read live supplier rates</button>
   </form>
   {quote?<form onSubmit={publish} className="space-y-2">
@@ -144,8 +147,8 @@ function RegistrarRatePublication({connection}:{connection:DraftConnection}){
    {quote.availability.currency!=="NGN"?<label className="block text-xs">NGN per supplier currency unit<input name="fx" required inputMode="decimal" className={field}/></label>:null}
    <label className="block text-xs">Registration price (NGN)<input name="registration" required inputMode="decimal" className={field}/></label>
    <label className="block text-xs">Renewal price (NGN)<input name="renewal" required inputMode="decimal" className={field}/></label>
-   <label className="block text-xs">Password<input name="password" type="password" required autoComplete="current-password" className={field}/></label>
-   <label className="block text-xs">Fresh authenticator<input name="totp" required pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={field}/></label>
+   <CredentialInput label="Password" name="password"  required autoComplete="current-password" className={field}/>
+   <AuthenticatorInput name="totp" label="Fresh authenticator"/>
    <button type="submit" disabled={working} className="min-h-11 rounded-lg border px-3 text-xs">Publish supplier-bound rates</button>
   </form>:null}
   {message?<p role={failed?"alert":"status"} className="text-xs">{message}</p>:null}
@@ -156,5 +159,5 @@ function RegistrarReauthorization({connection}:{connection:DraftConnection}){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form),body={domain_public_id:String(f.get("domain")||"").trim(),confirm_password:String(f.get("password")||""),totp_code:String(f.get("totp")||"")};form.reset();setBusy(true);setMessage("");try{const r=await api.post<{domain:string;credential_version:number;state:string}>("/providers/connections/"+encodeURIComponent(connection.id)+"/registrar-reauthorize/",body);setMessage(r.domain+" reauthorized for credential version "+r.credential_version+".");}catch{setMessage("Reauthorization refused. Confirm the same supplier account, current approved policy and no uncertain operation.");}finally{setBusy(false)}}
  const field="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3 text-sm";
- return <form onSubmit={submit} className="mt-3 space-y-2 rounded-lg border border-console-line p-3"><h4 className="text-sm font-medium">Reauthorize existing domain after key rotation</h4><p className="text-xs text-console-muted">After verifying the new key and enabling registrar policy, independently confirm an existing registered domain. Does not create or transfer domains. Republish the current TLD rates before new renewals.</p><label className="block text-xs">Domain public UUID<input name="domain" required maxLength={36} className={field}/></label><label className="block text-xs">Current password<input name="password" required type="password" autoComplete="current-password" className={field}/></label><label className="block text-xs">Authenticator<input name="totp" required pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={field}/></label><button disabled={busy} className="min-h-11 rounded-lg border px-3 text-xs">Verify and reauthorize</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
+ return <form onSubmit={submit} className="mt-3 space-y-2 rounded-lg border border-console-line p-3"><h4 className="text-sm font-medium">Reauthorize existing domain after key rotation</h4><p className="text-xs text-console-muted">Verify an existing domain after key rotation. Republish current TLD rates before renewal.</p><label className="block text-xs">Domain public UUID<input name="domain" required maxLength={36} className={field}/></label><CredentialInput label="Current password" name="password" required  autoComplete="current-password" className={field}/><AuthenticatorInput name="totp" label="Authenticator"/><button disabled={busy} className="min-h-11 rounded-lg border px-3 text-xs">Verify and reauthorize</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
 }

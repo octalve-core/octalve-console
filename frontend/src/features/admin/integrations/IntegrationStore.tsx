@@ -2,7 +2,7 @@
 import Link from "next/link";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useRouter,useSearchParams} from "next/navigation";
-import {Search,BookOpenCheck,KeyRound,ShieldCheck} from "lucide-react";
+import {Search} from "lucide-react";
 import {DashboardShell} from "@/components/layout/DashboardShell";
 import {DashboardPage} from "@/components/layout/DashboardPage";
 import {catalog,categories} from "./catalog";
@@ -25,8 +25,8 @@ export function IntegrationStore(){
  <DashboardPage eyebrow="Infrastructure" title="Integration Store"
   description="Connect and manage your hosting, domains, DNS, payments, business email, cloud and storage providers.">
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-   <p className="text-sm text-console-muted">Connect securely and verify access before enabling supported operations. {connectionOverview.status==="ready"
- ? connectionOverview.connections.filter(c=>c.state==="draft").length+" connections saved for verification."
+   <p className="text-sm text-console-muted">{connectionOverview.status==="ready"
+ ? connectionOverview.connections.filter(c=>c.state==="draft").length+" saved connections."
 : connectionOverview.status==="unavailable"?"Saved connections are temporarily unavailable.":"Checking saved connections…"}</p>
    <div className="flex flex-wrap items-center gap-3">
     {connectionOverview.status==="unavailable"?<button type="button" onClick={connectionOverview.retry}
@@ -34,19 +34,6 @@ export function IntegrationStore(){
     <Link href="/admin/servers" className="text-sm font-medium text-console-primary hover:underline">Manage hosting providers</Link>
    </div>
   </div>
-  <section aria-label="How integrations connect" className="mb-5 grid gap-3 md:grid-cols-3">
-   {[
-    {icon:Search,title:"1. Select a provider",detail:"Choose the service you want Octalve Cloud to connect to."},
-    {icon:KeyRound,title:"2. Add account details",detail:"Enter the required account details and permissions in the secure form."},
-    {icon:ShieldCheck,title:"3. Confirm access",detail:"Verify your connection before enabling any supported service actions."},
-   ].map(({icon:Icon,title,detail})=><article key={title} className="rounded-xl border border-console-line bg-white p-4 shadow-sm">
-     <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-console-primary">
-      <Icon aria-hidden="true" className="h-4 w-4"/>
-     </div>
-     <h2 className="text-sm font-medium text-console-ink">{title}</h2>
-     <p className="mt-1.5 text-xs leading-5 text-console-muted">{detail}</p>
-   </article>)}
-  </section>
   <section aria-label="Integration catalogue" className="overflow-hidden rounded-2xl border border-console-line bg-white">
    <div className="flex flex-col gap-3 border-b border-console-line p-4 md:flex-row md:items-center md:justify-between">
     <label className="relative block w-full max-w-lg"><span className="sr-only">Search integrations</span>
@@ -63,7 +50,6 @@ export function IntegrationStore(){
      className="grid min-w-0 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">{visible.map(item=><ProviderCard key={item.slug} item={item} overviewStatus={connectionOverview.status} drafts={connectionOverview.connections.filter(c=>c.adapter_key===item.slug)}/>)}</ul>
     :<p role="status" className="p-10 text-center text-sm text-console-muted">No matches. Try another search or category.</p>}
   </section>
-  <p className="mt-4 text-xs text-console-muted">Listed services are not connected automatically. Available actions depend on verified access and configured supplier capabilities.</p>
  </DashboardPage>
  {selected?<ProviderSideSheet key={selected.slug} item={selected} onClose={close} drafts={connectionOverview.connections.filter(c=>c.adapter_key===selected.slug)} draftSchemaAvailable={connectionOverview.supported.has(selected.slug)} overviewStatus={connectionOverview.status} onSaved={connectionOverview.retry}/>:null}
  </DashboardShell>;

@@ -1,4 +1,5 @@
 "use client";
+import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 import {useEffect,useState,type FormEvent} from "react";
 import {api} from "@/lib/api/client";
 import type {DraftConnection} from "./connection-readback";
@@ -24,8 +25,8 @@ function RefundRequestForm(){
  <p className="text-xs text-console-muted">This authorizes real money movement. Use the original verified payment's public UUID. An unresolved result is never automatically resubmitted.</p>
  <label className="block text-xs">Payment UUID<input name="payment" required maxLength={36} className={field}/></label>
  <label className="block text-xs">Refund amount (NGN)<input name="amount" inputMode="decimal" required className={field}/></label>
- <label className="block text-xs">Current password<input type="password" name="password" autoComplete="current-password" required className={field}/></label>
- <label className="block text-xs">Authenticator code<input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" className={field}/></label>
+ <CredentialInput label="Current password" name="password" autoComplete="current-password" required className={field}/>
+ <AuthenticatorInput name="totp" label="Authenticator code"/>
  <label className="flex gap-2 text-xs"><input name="confirm" type="checkbox" required/>I authorize the exact refund amount for this original payment.</label>
  <button type="submit" disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{working?"Submitting…":"Authorize refund"}</button>
  {message?<p role={failed?"alert":"status"} className="break-words text-xs">{message}</p>:null}
@@ -51,8 +52,8 @@ function DisputeResponseForm(){
  <label className="block text-xs">Resolution<select name="resolution" value={resolution} onChange={e=>setResolution(e.target.value)} className={field}><option value="merchant-accepted">Accept dispute</option><option value="declined">Decline with evidence</option></select></label>
  {resolution==="merchant-accepted"?<label className="block text-xs">Refund amount NGN<input name="amount" required inputMode="decimal" className={field}/></label>:<><label className="block text-xs">Receipt (PDF or JPEG, max 3 MB)<input name="receipt" type="file" accept=".pdf,.jpg,.jpeg" required className={field}/></label><label className="block text-xs">Factual service details (required for fraud claims)<textarea name="service_details" maxLength={2000} className={field}/></label></>}
  <label className="block text-xs">Reason<textarea name="message" required maxLength={500} className={field}/></label>
- <label className="block text-xs">Current password<input type="password" name="confirm_password" autoComplete="current-password" required className={field}/></label>
- <label className="block text-xs">Authenticator code<input name="totp_code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" className={field}/></label>
+ <CredentialInput label="Current password" name="confirm_password" autoComplete="current-password" required className={field}/>
+ <AuthenticatorInput name="totp_code" label="Authenticator code"/>
  <label className="flex gap-2 text-xs"><input type="checkbox" required/>I authorize this exact dispute response.</label>
  <button disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{working?"Submitting…":"Authorize dispute response"}</button>
  {message?<p role="status" className="break-words text-xs">{message}</p>:null}
@@ -61,7 +62,7 @@ function DisputeResponseForm(){
 function CloseExceptionForm(){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
  async function close(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form);const body={transaction_public_id:String(f.get("payment")||""),confirm_password:String(f.get("password")||""),totp_code:String(f.get("totp")||""),confirm_close:f.get("confirm")==="on"};form.reset();setBusy(true);setMessage("");try{const r=await api.post<{state:string;fulfillment_hold_retained:boolean}>("/payments/admin/financial-exceptions/close/",body);setMessage(r.fulfillment_hold_retained?"Accounting review closed. Fulfillment hold retained because funds were returned.":"Case closed and review hold cleared.");}catch{setMessage("Case cannot be closed until independently verified evidence is complete.");}finally{setBusy(false)}}
- return <form onSubmit={close} className="space-y-2 rounded border p-3"><h4 className="text-sm font-medium">Close reconciled case</h4><label className="block text-xs">Payment UUID<input name="payment" required className="block w-full rounded border p-2"/></label><label className="block text-xs">Password<input type="password" name="password" autoComplete="current-password" required className="block w-full rounded border p-2"/></label><label className="block text-xs">Authenticator code<input name="totp" pattern="[0-9]{6}" maxLength={6} required className="block w-full rounded border p-2"/></label><label className="flex gap-2 text-xs"><input name="confirm" type="checkbox" required/>Close only after independent reconciliation.</label><button disabled={busy} className="rounded border p-2 text-xs">Verify and close</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
+ return <form onSubmit={close} className="space-y-2 rounded border p-3"><h4 className="text-sm font-medium">Close reconciled case</h4><label className="block text-xs">Payment UUID<input name="payment" required className="block w-full rounded border p-2"/></label><CredentialInput label="Password" name="password" autoComplete="current-password" required className="block w-full rounded border p-2"/><AuthenticatorInput name="totp" label="Authenticator code"/><label className="flex gap-2 text-xs"><input name="confirm" type="checkbox" required/>Close only after independent reconciliation.</label><button disabled={busy} className="rounded border p-2 text-xs">Verify and close</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
 }
 type FinancialReview={payment:string;reference:string;closed:boolean;fulfillment_hold:boolean};
 function FinancialExceptionReview(){
@@ -100,15 +101,15 @@ export function PaystackLiveBinding({connection,onSaved}:{connection:DraftConnec
  const field="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3 text-sm";
  return <section className="mt-3 space-y-3 rounded-xl border border-console-line bg-white p-3">
   <h3 className="text-sm font-medium">Live Paystack gateway</h3>
-  <p className="text-xs text-console-muted">Bind the verified live key without copying it. Existing unresolved payment intents or signed events prevent changing gateway mode. No charge is initiated here.</p>
+  <p className="text-xs text-console-muted">Bind the saved live key. Unresolved transactions prevent gateway changes. No charge is made.</p>
   <p className="text-xs text-console-muted">Binding: {state?.gateway_state==="live_bound"?"Live authority configured":state?"Not bound":"Status unavailable"}</p>
   {state?.binding_available?<form onSubmit={bind} className="space-y-3">
-   <label className="block text-xs">Current account password<input name="password" type="password" autoComplete="current-password" required className={field}/></label>
-   <label className="block text-xs">Fresh authenticator code<input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required className={field}/></label>
+   <CredentialInput label="Current account password" name="password"  autoComplete="current-password" required className={field}/>
+   <AuthenticatorInput name="totp" label="Fresh authenticator code"/>
    <label className="flex items-start gap-2 text-xs"><input type="checkbox" name="accept" required/>Approve live gateway binding for this exact saved connection.</label>
    <button disabled={working} className="min-h-11 rounded-lg bg-console-primary px-3 text-sm font-medium text-white disabled:opacity-50">{working?"Verifying…":"Bind live key"}</button>
-  </form>:<p className="text-xs text-console-muted">Live binding is held until the platform security and release prerequisites are approved.</p>}
-  <FinancialExceptionReview/>
+  </form>:<p className="text-xs text-console-muted">Live binding is not currently available.</p>}
+  <details className="rounded-lg border border-console-line p-3"><summary className="cursor-pointer text-sm font-medium">Financial exception review</summary><div className="mt-3"><FinancialExceptionReview/></div></details>
   {message&&<p role={failed?"alert":"status"} className={"text-xs "+(failed?"text-rose-700":"text-emerald-700")}>{message}</p>}
  </section>
 }

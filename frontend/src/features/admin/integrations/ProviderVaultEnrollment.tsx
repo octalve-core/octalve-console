@@ -1,4 +1,5 @@
 "use client";
+import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 
 import {useEffect,useState,type FormEvent} from "react";
 import {CheckCircle2,ShieldAlert,ShieldCheck} from "lucide-react";
@@ -75,21 +76,18 @@ export function ProviderVaultEnrollment({initialStatus,onVerified,embedded=false
    <h3 className="text-sm font-medium text-console-ink">Provider-vault authenticator</h3>
   </div>
   <p className="mt-2 text-xs leading-5 text-console-muted">
-   A separate authenticator for changes to supplier credentials. Enrollment requires a verified Super Admin,
-   the account password, and independently qualified step-up-key custody. It does not enable provisioning.
+   Protect supplier credentials with your dedicated authenticator.
   </p>
   {loading?<p role="status" className="mt-3 text-xs text-console-muted">Checking authenticator readiness…</p>:null}
   {status?.verified?<p role="status" className="mt-3 flex items-center gap-2 text-xs text-emerald-700">
-   <CheckCircle2 className="h-4 w-4" aria-hidden="true"/>Authenticator enrolled. Each credential mutation requires a fresh unused code.
+   <CheckCircle2 className="h-4 w-4" aria-hidden="true"/>Authenticator enrolled. Use a fresh code for each protected action.
   </p>:null}
   {status&&!status.verified&&!status.enrollment_available?<p role="status"
    className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-    Enrollment is blocked until independent key custody is documented and the operator enables the step-up enrollment gate.
+    Authenticator enrollment is not available. Check vault readiness.
   </p>:null}
   {status&&!status.verified&&status.enrollment_available&&!enrollment?<form onSubmit={begin} autoComplete="off" className="mt-4 space-y-3">
-   <label className="block text-xs text-console-ink">Current Super Admin password
-    <input name="confirm_password" type="password" required autoComplete="off" className={fieldStyle}/>
-   </label>
+   <CredentialInput label="Current Super Admin password" name="confirm_password"  required autoComplete="off" className={fieldStyle}/>
    <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-console-primary px-4 text-xs font-medium text-white disabled:opacity-50">
     {busy?"Checking…":"Start 5-minute authenticator enrollment"}
    </button>
@@ -99,12 +97,8 @@ export function ProviderVaultEnrollment({initialStatus,onVerified,embedded=false
     Do not screenshot, email or store it in browser storage. Enrollment expires after five minutes.</p>
    <code className="block break-all rounded-lg bg-slate-100 p-3 text-xs">{enrollment.secret}</code>
    <form onSubmit={confirm} autoComplete="off" className="space-y-3">
-    <label className="block text-xs">Current Super Admin password
-     <input type="password" name="confirm_password" required autoComplete="off" className={fieldStyle}/>
-    </label>
-    <label className="block text-xs">Six-digit authenticator code
-     <input name="totp_code" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" required autoComplete="one-time-code" className={fieldStyle}/>
-    </label>
+    <CredentialInput label="Current Super Admin password" name="confirm_password" required autoComplete="off" className={fieldStyle}/>
+    <AuthenticatorInput name="totp_code" label="Six-digit authenticator code"/>
     <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-console-primary px-4 text-xs font-medium text-white disabled:opacity-50">
      {busy?"Confirming…":"Confirm authenticator"}
     </button>

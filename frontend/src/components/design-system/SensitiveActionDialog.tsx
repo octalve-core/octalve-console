@@ -1,4 +1,5 @@
 "use client";
+import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 import {useEffect,useId,useRef,type FormEvent} from "react";
 import {ShieldCheck} from "lucide-react";
 export type StepUpCredentials={confirm_password:string;totp_code:string};
@@ -19,9 +20,9 @@ export function SensitiveActionDialog({open,title,busy,error,onClose,onConfirm}:
  return <dialog ref={dialog} aria-labelledby={id} onCancel={e=>{e.preventDefault();if(!busy)onClose();}} className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-console-line p-0 text-console-ink shadow-xl backdrop:bg-slate-950/60">
   {open?<form ref={form} onSubmit={submit} className="space-y-4 p-6" autoComplete="off">
    <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-console-primary"><ShieldCheck className="size-5"/></span><h2 id={id} className="text-lg font-medium">{title}</h2></div>
-   <p className="text-sm text-console-muted">Confirm with your account password and a fresh authenticator code.</p>
-   <label className="block text-sm">Account password<input className={field} type="password" name="confirm_password" autoComplete="current-password" required maxLength={512}/></label>
-   <label className="block text-sm">Authenticator code<input className={field} name="totp_code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required/></label>
+   <p className="text-sm text-console-muted">Confirm this protected action.</p>
+   <CredentialInput label="Account password" className={field}  name="confirm_password" autoComplete="current-password" required maxLength={512}/>
+   <AuthenticatorInput name="totp_code" label="Authenticator code"/>
    {error?<p role="alert" className="text-sm text-rose-700">{error}</p>:null}
    <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={onClose} className="rounded-lg border border-console-line px-4 py-2.5 text-sm">Cancel</button><button type="submit" disabled={busy} className="rounded-lg bg-console-primary px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{busy?"Confirming…":"Confirm"}</button></div>
   </form>:null}

@@ -1,4 +1,5 @@
 "use client";
+import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
@@ -42,7 +43,7 @@ export function PaystackTestBindingPanel({embedded=false}:{embedded?:boolean}={}
   const payload={connection_id:selected,
    confirm_password:String(values.get("confirm_password")??""),
    totp_code:String(values.get("totp_code")??"")};
-  setWorking(true);setError("");setNotice("");
+  form.reset();setWorking(true);setError("");setNotice("");
   try{
    const proof=await api.post<{gateway_state:string;binding_version:number;live_payments_enabled:boolean}>(
     "/payments/admin/paystack-test-binding/",payload);
@@ -53,10 +54,6 @@ export function PaystackTestBindingPanel({embedded=false}:{embedded?:boolean}={}
   }catch{
    setError("Test binding was not approved. Check the verified key, current password and fresh authenticator code.");
   }finally{
-   const password=form.elements.namedItem("confirm_password");
-   const totp=form.elements.namedItem("totp_code");
-   if(password instanceof HTMLInputElement)password.value="";
-   if(totp instanceof HTMLInputElement)totp.value="";
    setWorking(false);
   }
  }
@@ -108,11 +105,8 @@ export function PaystackTestBindingPanel({embedded=false}:{embedded?:boolean}={}
      </select>
     </label>
     <div className="grid gap-3 sm:grid-cols-2">
-     <label className="text-xs text-console-ink">Current Super Admin password
-      <input name="confirm_password" type="password" autoComplete="off" required className={field}/></label>
-     <label className="text-xs text-console-ink">Fresh authenticator code
-      <input name="totp_code" inputMode="numeric" type="text" pattern="[0-9]{6}"
-       maxLength={6} autoComplete="one-time-code" required className={field}/></label>
+     <CredentialInput label="Current Super Admin password" name="confirm_password"  autoComplete="off" required className={field}/>
+     <AuthenticatorInput name="totp_code" label="Fresh authenticator code"/>
     </div>
     <button type="submit" disabled={working||!selected}
      className="min-h-11 rounded-xl bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50">
