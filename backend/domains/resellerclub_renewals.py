@@ -153,6 +153,8 @@ def advance(invoice_id):
             locked.save(update_fields=["expiry_date","next_due_date","metadata","updated_at"])
             order=Order.objects.select_for_update().get(pk=invoice.order_id);order.mark_provisioned()
             AuditLog.objects.create(actor=None,action="domain_renewal_confirmed",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"invoice":invoice_id,"expiry":expiry.isoformat()})
+            from settings_registry.mail_events import queue_domain
+            queue_domain(locked,renewal_invoice=inv)
         return "processed"
     except ERRORS:
         return "held"

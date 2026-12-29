@@ -156,6 +156,8 @@ class SupportTicketViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
             ticket=ticket,sender=request.user,sender_role="client",
             sender_name=request.user.full_name,message=data["message"],is_internal=False,
         )
+        from settings_registry.mail_events import queue_ticket
+        queue_ticket(ticket)
         if department.notify_new_ticket:
             recipients=[ticket.assigned_to] if ticket.assigned_to_id else list(
                 eligible_staff(ticket).filter(is_active=True)[:20])
@@ -216,20 +218,22 @@ class SupportTicketViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
         ticket.save()
         
         if not message.is_internal:
+            from settings_registry.mail_events import queue_ticket
+            queue_ticket(ticket,message)
             recipient_ids=[]
             if sender_role=="client":
                 if ticket.assigned_to_id and eligible_staff(ticket).filter(pk=ticket.assigned_to_id).exists():
                     recipient_ids=[ticket.assigned_to_id]
                 else:
                     recipient_ids=list(eligible_staff(ticket).values_list("pk",flat=True)[:20])
-            else:
-                recipient_ids=[ticket.client_id]
+            # Customer replies are delivered only via the canonical outbox.
+            # Staff notifications retain the existing internal route.
             def notify_recipients():
                 from django.contrib.auth import get_user_model
                 recipients=get_user_model().objects.filter(pk__in=recipient_ids,is_active=True)
                 for recipient in recipients:
                     try:
-                        send_notification(user=recipient,template_key="new_ticket_reply_client" if sender_role!="client" else "new_ticket_reply",
+                        send_notification(user=recipient,template_key="new_ticket_reply",
                             context={"ticket_number":ticket.ticket_number,
                                      "message_preview":message.message[:100],
                                      "client_name":ticket.client.full_name,

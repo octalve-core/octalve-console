@@ -285,7 +285,8 @@ def reminder_context(invoice, *, now=None, issuance=False):
                 or not now<=invoice.due_date<=now+timedelta(days=p["invoice_lead_days"] if issuance else p["reminder_days"])):
             return None
         _original(service)
-        return {"invoice.number":str(invoice.invoice_number),
+        from settings_registry.mail_authority import invoice_values
+        return {"invoice.number":str(invoice.invoice_number), **invoice_values(invoice),
                 "invoice.due_date":timezone.localtime(invoice.due_date).strftime("%d %b %Y"),
                 "service.label":service.label,"service.renewal_date":timezone.localtime(service.next_due_date).strftime("%d %b %Y"),
                 "order.number":str(invoice.order.order_number)}

@@ -47,14 +47,8 @@ def save_policy(value,actor):
     value=validate_policy(value)
     row=AuditLog.objects.create(actor=actor,action=POLICY,entity_type="HostingCancellationPolicy",
         entity_id="global",entity_name="Hosting cancellation policy",details=seal(value,POLICY))
-    # Existing operator text/activation is never overwritten.
-    for key,name,subject,body in (
-        ("hosting_cancellation_notice","Hosting cancellation notice","Scheduled cancellation of {{service.label}}",
-         "Hello {{customer.first_name}},\n\nYour hosting cancellation is scheduled for {{service.renewal_date}}. Save your data and contact support if this is incorrect."),
-        ("hosting_termination_notice","Hosting termination notice","Permanent removal review for {{service.label}}",
-         "Hello {{customer.first_name}},\n\nYour cancelled hosting is in retention. Permanent removal may occur only after the approved retention and backup review. Contact support promptly if you need your data.")):
-        EmailTemplate.objects.get_or_create(key=key,defaults={"name":name,"category":"provisioning",
-            "subject":subject,"body_text":body,"body_html":"","is_active":False,"is_system":True})
+    from settings_registry.mail_defaults import ensure_templates
+    ensure_templates(("hosting_cancellation_notice","hosting_termination_notice"))
     return {"revision":row.pk,**value}
 
 def _context(service):

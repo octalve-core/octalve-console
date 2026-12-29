@@ -126,8 +126,8 @@ export const adminSettingsItems: AdminSettingsItem[] = [
   },
   {
     key: "notifications",
-    title: "Notifications",
-    description: "Create and personalize customer notifications and announcements.",
+    title: "Communications Studio",
+    description: "Manage customer emails, invoice designs and delivery history.",
     href: "/admin/settings/notifications",
     icon: Bell,
     status: "Needs setup",

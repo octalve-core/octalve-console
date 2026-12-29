@@ -30,7 +30,7 @@ MANIFEST = {
   "invoice_prefix": ("New invoice prefix", "prefix", "INV", "new_invoices"),
   "invoice_footer": ("Invoice footer", "footer", "", "draft_only"),
   "reminder_days": ("Reminder lead time (days)", "days", "7", "draft_only"),
-  "pdf_template": ("Invoice design", "select:template_01", "template_01", "new_invoices"),
+  "pdf_template": ("Invoice design", "select:template_02", "template_02", "new_invoices"),
  },
  "mail": {
   "sender_name": ("Sender display name", "text", "Octalve Cloud", "draft_only"),
@@ -81,6 +81,8 @@ def _snapshot(section, records):
         record = records.get(key)
         stored = record.get_value() if record else default
         value = stored if isinstance(stored,str) else str(stored)
+        if section=="invoices" and key=="pdf_template" and value=="template_01":
+            value=default  # Only new issuance; historical documents keep pinned v1.
         fields.append({"key":key,"label":label,"kind":kind,"value":value,"effect":effect})
     revision=sha256(json.dumps({f["key"]:f["value"] for f in fields},
         separators=(",",":"),sort_keys=True).encode()+
@@ -158,10 +160,11 @@ def invoice_issuance_policy():
     values={item["key"]:item["value"] for item in data["fields"]}
     for key in ("invoice_prefix","reminder_days","pdf_template","invoice_footer"):
         _validated(MANIFEST["invoices"][key][1],values[key])
+    from billing.invoice_pdf import CURRENT_TEMPLATE_ID
     return {
         "prefix":values["invoice_prefix"],
         "due_days":7,  # Timing remains the certified fixed billing rule until financial gate.
         "footer":values["invoice_footer"],
-        "template_id":values["pdf_template"],
+        "template_id":CURRENT_TEMPLATE_ID,
         "revision":data["revision"],
     }

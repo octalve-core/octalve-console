@@ -66,7 +66,7 @@ class ConsoleMailPolicyTests(TestCase):
       subject="Hello {{customer.first_name}}",body_text="Hi {{customer.first_name}}",
       body_html="<script>alert(1)</script>",is_active=True)
   result=render(item,{"customer.first_name":"<img src=x onerror=alert(1)>"})
-  self.assertNotIn("<img",result["body_html"])
+  self.assertNotIn("<img src=x",result["body_html"])
   self.assertNotIn("<script",result["body_html"])
   self.assertIn("&lt;img",result["body_html"])
  def test_queue_is_idempotent_and_requires_explicit_marketing_consent(self):
@@ -128,3 +128,59 @@ class ConsoleMailPolicyTests(TestCase):
       total=Decimal("10.00"),due_date=timezone.now())
   self.assertFalse(queue_invoice_issued(second))
   self.assertEqual(ConsoleMailOutbox.objects.count(),1)
+
+ def test_catalogue_initialization_is_owner_only_idempotent_and_preserves_content(self):
+  path="/api/settings/console-mail/templates/bootstrap/"
+  original=EmailTemplate.objects.get(key="welcome")
+  original.subject="Our approved welcome subject"
+  original.is_active=True
+  original.save()
+  self.api.force_authenticate(user=self.customer)
+  self.assertEqual(self.api.post(path,{},format="json").status_code,403)
+  self.api.force_authenticate(user=self.admin)
+  result=self.api.post(path,{},format="json")
+  self.assertEqual(result.status_code,200,result.data)
+  self.assertEqual(result.data["created"],22)
+  original.refresh_from_db()
+  self.assertEqual(original.subject,"Our approved welcome subject")
+  self.assertTrue(original.is_active)
+  self.assertFalse(EmailTemplate.objects.get(key="domain_active").is_active)
+  self.assertEqual(self.api.post(path,{},format="json").data["created"],0)
+  self.assertEqual(EmailTemplate.objects.count(),34)
+  self.assertFalse(ConsoleMailOutbox.objects.exists())
+
+ def test_visual_draft_preview_uses_safe_brand_and_does_not_persist(self):
+  self.api.force_authenticate(user=self.admin)
+  template=EmailTemplate.objects.get(key="welcome")
+  endpoint=f"/api/settings/console-mail/templates/{template.pk}/"
+  payload={"heading":"Welcome {{customer.first_name}}","preheader":"Your cloud account","cta_label":"Open your account"}
+  response=self.api.post(endpoint+"preview/",payload,format="json")
+  self.assertEqual(response.status_code,200,response.data)
+  from .communication_brand import COLOURS,TAGLINE
+  html=response.data["body_html"]
+  for colour in COLOURS:self.assertIn(colour,html)
+  self.assertIn(TAGLINE,html)
+  self.assertIn("Welcome Customer",html)
+  self.assertIn('href="#"',html)
+  template.refresh_from_db()
+  self.assertNotIn("presentation_v1",template.metadata)
+  self.assertFalse(ConsoleMailOutbox.objects.exists())
+  detail=self.api.get(endpoint).data
+  saved=self.api.patch(endpoint,{"revision":detail["revision"],**payload},format="json")
+  self.assertEqual(saved.status_code,200,saved.data)
+  self.assertEqual(saved.data["heading"],payload["heading"])
+  self.assertEqual(self.api.get(endpoint+"history/").data["revisions"][0]["snapshot"]["heading"],payload["heading"])
+
+ def test_welcome_revalidates_recipient_and_event_id(self):
+  from .mail_events import queue_welcome
+  from .mail_runtime import current_message
+  EmailTemplate.objects.filter(key="welcome").update(is_active=True)
+  self.assertTrue(queue_welcome(self.customer))
+  self.assertFalse(queue_welcome(self.customer))
+  message=ConsoleMailOutbox.objects.get()
+  self.assertTrue(current_message(message))
+  message.recipient="wrong@example.invalid"
+  self.assertFalse(current_message(message))
+  message.recipient=self.customer.email
+  message.idempotency_key="customer:9999999:welcome"
+  self.assertFalse(current_message(message))

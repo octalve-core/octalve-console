@@ -312,6 +312,8 @@ def transition(domain_id):
             finish_domain_order(order)
             AuditLog.objects.create(actor=None,action="live_domain_registration_confirmed",entity_type="Domain",
                 entity_id=str(locked.pk),entity_name=locked.domain_name,details={"order":order.pk,"expires_at":expires.isoformat()})
+            from settings_registry.mail_events import queue_domain
+            queue_domain(locked)
         return "processed"
     except (RegistrationRefused,SettlementNotVerified,ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DatabaseError,KeyError,TypeError,ValueError,InvalidOperation,signing.BadSignature,
         Domain.DoesNotExist,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist,Invoice.DoesNotExist,Order.DoesNotExist):

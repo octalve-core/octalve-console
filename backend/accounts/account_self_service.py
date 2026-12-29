@@ -206,12 +206,10 @@ class PasswordRecoveryRequestView(APIView):
             token = default_token_generator.make_token(user)
             link = origin + "/reset-password/confirm/" + quote(uid, safe="") + "/" + quote(token, safe="")
             try:
-                send_mail(
-                    "Reset your Octalve Cloud password",
-                    "To reset your password, open this link within one hour:\n" + link +
-                    "\n\nIf you did not request this, you can ignore this message.",
-                    settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
-                )
+                from settings_registry.mail_authority import authentication_message
+                mail=authentication_message("password_reset",user,link)
+                send_mail(mail["subject"],mail["body_text"],settings.DEFAULT_FROM_EMAIL, [user.email],
+                          fail_silently=False,html_message=mail["body_html"])
             except Exception:
                 # Same public result whether this email exists or the provider failed;
                 # operator monitoring must inspect delivery errors without logging tokens.
@@ -260,12 +258,10 @@ class EmailVerificationRequestView(APIView):
         # The token is in a URL fragment, never sent to the frontend web server.
         link = origin + "/verify-email#token=" + quote(token, safe="")
         try:
-            send_mail(
-                "Verify your Octalve Cloud email",
-                "Confirm your email address using this link within 24 hours:\n" + link +
-                "\n\nIf you did not request this, you can ignore this message.",
-                settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
-            )
+            from settings_registry.mail_authority import authentication_message
+            mail=authentication_message("verify_email",user,link)
+            send_mail(mail["subject"],mail["body_text"],settings.DEFAULT_FROM_EMAIL,[user.email],
+                      fail_silently=False,html_message=mail["body_html"])
         except Exception as exc:
             return verification_delivery_failed(request, exc)
         return Response({"detail": "Verification instructions were sent."}, status=202)
