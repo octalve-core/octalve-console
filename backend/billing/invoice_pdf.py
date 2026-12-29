@@ -25,15 +25,17 @@ LOGO_FILE = Path(__file__).resolve().parent / "assets" / "octalve-cloud-logo.png
 # repository layout; Python loads these fixed paths through importlib.
 TEMPLATE_REGISTRY = {
     "template_01": "billing.invoice-template.template_01",
+    "template_02": "billing.invoice-template.template_02",
 }
-DEFAULT_TEMPLATE_ID = "template_01"
+DEFAULT_TEMPLATE_ID = "template_01"  # Existing documents without a pinned ID.
+CURRENT_TEMPLATE_ID = "template_02"
 
 def default_template_id():
     """One server-approved default for new issuance, never an HTTP field."""
-    configured = getattr(settings, "OCTALVE_INVOICE_TEMPLATE_ID", DEFAULT_TEMPLATE_ID)
+    configured = getattr(settings, "OCTALVE_INVOICE_TEMPLATE_ID", CURRENT_TEMPLATE_ID)
     if not isinstance(configured, str) or configured not in TEMPLATE_REGISTRY:
         raise ValueError("Unsupported default invoice template configuration")
-    return configured
+    return CURRENT_TEMPLATE_ID if configured == DEFAULT_TEMPLATE_ID else configured
 
 
 

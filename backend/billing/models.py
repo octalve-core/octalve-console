@@ -144,6 +144,8 @@ class Invoice(models.Model):
         from settings_registry.mail_authority import queue_invoice_issued
         if not test_marker:
             queue_invoice_issued(invoice)
+            from settings_registry.mail_events import queue_order
+            queue_order(order)
         return invoice
     
     @classmethod

@@ -47,11 +47,8 @@ def save_policy(value,actor):
     value=validate_policy(value)
     record=AuditLog.objects.create(actor=actor,action=POLICY,entity_type="HostingLifecyclePolicy",entity_id="global",
         entity_name="Hosting lifecycle",details=seal(value,POLICY))
-    from settings_registry.models import EmailTemplate
-    for key,name,subject,body in (
-        ("hosting_suspended","Hosting suspension","Hosting suspended: {{service.label}}","Hello {{customer.first_name}},\n\nYour hosting service was suspended after its unpaid renewal grace period. Sign in to your account to review your invoice."),
-        ("hosting_restored","Hosting restoration","Hosting restored: {{service.label}}","Hello {{customer.first_name}},\n\nYour hosting supplier has confirmed restoration after renewal payment.")):
-        EmailTemplate.objects.get_or_create(key=key,defaults={"name":name,"category":"provisioning","subject":subject,"body_text":body,"body_html":"","is_active":False,"is_system":True})
+    from settings_registry.mail_defaults import ensure_templates
+    ensure_templates(("hosting_suspended","hosting_restored"))
     return {"revision":record.pk,**value}
 
 def current_notice(message):

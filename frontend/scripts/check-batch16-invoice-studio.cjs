@@ -17,7 +17,7 @@ assert.ok(pdf.includes("TEMPLATE_REGISTRY")&&pdf.includes('billing.invoice-templ
 assert.ok(page.includes("AdminInvoiceTemplateStudio"));
 assert.ok(studio.includes('api.get<Catalogue>("/billing/invoices/templates/")'));
 assert.ok(studio.includes('"/api/cloud"'));
-assert.ok(studio.includes('preview_path==="/billing/invoices/template-preview/?template_id=template_01"'));
+assert.ok(studio.includes('preview_path==="/billing/invoices/template-preview/?template_id="+template.id')&&studio.includes('URL.createObjectURL(blob)')&&studio.includes('application/pdf'));
 assert.ok(studio.includes('rel="noopener noreferrer"'));
 for(const token of ["test_admin_invoice_write_cannot_fake_paid_or_change_totals","test_template_catalog_admin_only_and_sample_pdf_no_customer_data","test_private_quote_conversion_still_requires_server_requote"])
  assert.ok(tests.includes(token),"Billing acceptance missing "+token);

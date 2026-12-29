@@ -141,6 +141,8 @@ class CustomUserCreateSerializer(BaseUserCreateSerializer):
                         logger.error(
                             f"Referral code {referral_code} disappeared for {user.email}"
                         )
+                from settings_registry.mail_events import queue_welcome
+                queue_welcome(user)
                 return user
         except IntegrityError:
             # Unique index wins concurrent registration races. No SQL details

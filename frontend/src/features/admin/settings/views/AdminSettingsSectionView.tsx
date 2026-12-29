@@ -15,17 +15,18 @@ import {getAdminSettingsItem,type AdminSettingsKey} from "../data/admin-settings
 export function AdminSettingsSectionView({section}:{section:AdminSettingsKey}){
  const item=getAdminSettingsItem(section);
  return <DashboardShell role="admin" title={item.title} description={item.description}>
-  <div className="mb-4"><ActionLink href="/admin/settings" variant="outline">
+  {section!=="notifications"?<div className="mb-4"><ActionLink href="/admin/settings" variant="outline">
    <ArrowLeft aria-hidden="true" className="h-4 w-4"/>Back to settings
-  </ActionLink></div>
-  <DashboardPage eyebrow="Settings" title={item.title} description={item.description}>
+  </ActionLink></div>:null}
+  <DashboardPage eyebrow={section==="notifications"?"Operations":"Settings"} title={item.title} description={item.description}>
    <div className="grid min-w-0 gap-5 xl:grid-cols-3">
     {["general","theme","invoices","mail"].includes(section)?
       <ConsolePolicyEditor section={section}/>:
       section==="tax"?<ConsoleTaxEditor/>:
       section==="notifications"?null:<OperationalSettingsStatus section={section}/>}
     {(section==="cron-jobs"||section==="invoices")?<HostingRenewalPolicy/>:null}
-    {(section==="mail"||section==="notifications")?<MailTemplateWorkbench/>:null}
+    {section==="notifications"?<MailTemplateWorkbench/>:null}
+    {section==="mail"?<ActionLink href="/admin/settings/notifications" variant="outline">Open Communications Studio</ActionLink>:null}
     {(section==="mail"||section==="security")?<AccountEmailVerificationPanel/>:null}
     {section==="security"?<PrivilegedPasskeyPanel/>:null}
     {section==="security"?<ProviderVaultEnrollment/>:null}

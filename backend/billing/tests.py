@@ -147,7 +147,32 @@ class BillingDocumentAuthorityTests(APITestCase):
             client=self.owner, currency="NGN",
             status="pending_payment", total=Decimal("150.00"))
         invoice = Invoice.create_from_order(order)
-        self.assertEqual(invoice.metadata["invoice_template_id"], "template_01")
+        self.assertEqual(invoice.metadata["invoice_template_id"], "template_02")
+
+    def test_new_brand_does_not_mutate_old_invoice_or_financial_snapshot(self):
+        from unittest.mock import patch
+        from billing.invoice_pdf import CURRENT_TEMPLATE_ID
+        from settings_registry.communication_brand import TAGLINE
+        from reportlab.pdfgen.canvas import Canvas
+        original=Canvas.drawString
+        seen=[]
+        def spy(canvas,x,y,text,*args,**kwargs):
+            seen.append(text)
+            return original(canvas,x,y,text,*args,**kwargs)
+        with patch.object(Canvas,"drawString",spy):
+            legacy=render_invoice_pdf(self.invoice)
+            self.assertIn("Billing document, not independent proof of payment",seen)
+            self.assertNotIn(TAGLINE,seen)
+            seen.clear()
+            self.invoice.metadata={"invoice_template_id":CURRENT_TEMPLATE_ID}
+            current=render_invoice_pdf(self.invoice)
+            self.assertIn(TAGLINE,seen)
+            self.assertNotIn("Billing document, not independent proof of payment",seen)
+        self.assertTrue(legacy.startswith(b"%PDF-"))
+        self.assertTrue(current.startswith(b"%PDF-"))
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.total,Decimal("25000.00"))
+        self.assertNotEqual(self.invoice.metadata.get("invoice_template_id"),CURRENT_TEMPLATE_ID)
 
     def test_disallows_arbitrary_renderer_path_in_invoice_metadata(self):
         self.invoice.metadata = {"invoice_template_id": "../../unsafe_import"}

@@ -53,11 +53,28 @@ with sync_playwright() as pw:
                 assert response["ok"] and response["body"]["available"] is False, f"{route}: {response['status']}"
             capture(page,"admin-lifecycle",width)
             page.goto(BASE+"/admin/settings/mail",wait_until="domcontentloaded")
+            page.get_by_role("link",name="Open Communications Studio",exact=True).click()
+            page.wait_for_url(BASE+"/admin/settings/notifications",timeout=30000)
+            expect(page.get_by_role("heading",name="Communications Studio",exact=True)).to_be_visible(timeout=30000)
+            expect(page.locator("iframe[title='Customer email visual preview']")).to_be_visible(timeout=30000)
+            expect(page.frame_locator("iframe[title='Customer email visual preview']").get_by_role("heading",name="Welcome to Octalve Cloud",exact=True)).to_be_visible(timeout=30000)
+            templates=browser_get(page,"/api/cloud/settings/console-mail/templates/")
+            assert templates["ok"] and templates["body"]["total"]>=34 and templates["body"]["missing_defaults"]==0
+            capture(page,"admin-communications",width)
+            page.get_by_role("button",name="Delivery history",exact=True).click()
             expect(page.get_by_role("heading",name="Email delivery providers",exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_role("heading",name="Delivery queue",exact=True)).to_be_visible()
             outbox=browser_get(page,"/api/cloud/settings/console-mail/outbox/")
             assert outbox["ok"] and outbox["body"]["sender_ready"] is False
             capture(page,"admin-mail",width)
+            page.get_by_role("link",name="Invoice Studio",exact=True).click()
+            page.wait_for_url(BASE+"/admin/invoice-designer",timeout=30000)
+            expect(page.get_by_role("heading",name="Invoice Studio",exact=True)).to_be_visible(timeout=30000)
+            expect(page.locator("iframe[title='Invoice document preview']")).to_be_visible(timeout=30000)
+            assert page.locator("iframe[title='Invoice document preview']").get_attribute("src").startswith("blob:")
+            catalogue=browser_get(page,"/api/cloud/billing/invoices/templates/")
+            assert catalogue["ok"] and any(t["id"]=="template_02" and t["is_default"] for t in catalogue["body"]["templates"])
+            capture(page,"admin-invoice-studio",width)
             page.goto(BASE+"/admin/integrations",wait_until="domcontentloaded")
             expect(page.get_by_role("heading",name="Integration Store",exact=True)).to_be_visible(timeout=30000)
             capture(page,"admin-integrations",width)
@@ -69,6 +86,8 @@ with sync_playwright() as pw:
             expect(page.get_by_text("fixture-other.example.test",exact=False)).to_have_count(0)
             for route in ("renewal-policy","lifecycle-policy","cancellation-policy"):
                 assert browser_get(page,"/api/cloud/services/"+route+"/")["status"]==403
+            assert browser_get(page,"/api/cloud/settings/console-mail/templates/")["status"]==403
+            assert browser_get(page,"/api/cloud/billing/invoices/templates/")["status"]==403
             capture(page,"client-services",width)
     browser.close()
 print("PASS: local authenticated admin and customer routes, desktop/mobile, ownership and denied policy access; no production credentials.")

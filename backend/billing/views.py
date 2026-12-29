@@ -77,8 +77,8 @@ class InvoiceViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
             "templates": [
                 {
                     "id": template_id,
-                    "label": "Invoice Template 01",
-                    "version": 1,
+                    "label": "Octalve Cloud — four-colour" if template_id=="template_02" else "Original invoice layout",
+                    "version": 2 if template_id=="template_02" else 1,
                     "is_default": template_id == default_template_id(),
                     "preview_path": f"/billing/invoices/template-preview/?template_id={template_id}",
                     "mode": "read_only",
@@ -98,7 +98,14 @@ class InvoiceViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
         template_id = request.query_params.get("template_id", DEFAULT_TEMPLATE_ID)
         if template_id not in TEMPLATE_REGISTRY:
             return Response({"detail": "Template is not available."}, status=404)
+        from dataclasses import replace
+        from decimal import Decimal
+        state=request.query_params.get("status","unpaid")
+        if state not in ("unpaid","paid","overdue"):
+            return Response({"detail":"Choose unpaid, paid or overdue."},status=400)
         sample = import_module("billing.invoice-template.preview_template_01").sample()
+        sample=replace(sample,status=state.upper(),amount_paid=sample.total if state=="paid" else Decimal("0.00"),
+                       amount_due=Decimal("0.00") if state=="paid" else sample.total)
         document_bytes = import_module(TEMPLATE_REGISTRY[template_id]).render(sample)
         if not isinstance(document_bytes, bytes) or not document_bytes.startswith(b"%PDF-"):
             raise ValueError("Invalid invoice template output")

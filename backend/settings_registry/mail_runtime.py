@@ -40,7 +40,8 @@ def _transport(adapter):
 
 ACTION = "mail_sender_policy_v1"
 ADAPTER = "brevo"
-KEYS = ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored")
+from .mail_events import KEYS as COMMUNICATION_KEYS
+KEYS = COMMUNICATION_KEYS + ("payment_confirmed", "hosting_ready", "invoice_issued", "invoice_due", "hosting_cancellation_notice", "hosting_termination_notice", "hosting_suspended", "hosting_restored")
 ID_PATTERN = re.compile(r"(?:invoice:([1-9][0-9]{0,18}):payment_confirmed|hosting_ready:v1:([1-9][0-9]{0,18}))\Z")
 
 
@@ -157,6 +158,9 @@ def current_message(message):
     if (message.audience!="transactional" or not message.template.is_active
             or message.template.key not in KEYS):
         return False
+    if message.template.key in COMMUNICATION_KEYS or (message.template.key=="invoice_due" and message.idempotency_key.endswith(":due")):
+        from .mail_events import current
+        return current(message)
     if message.template.key in ("hosting_suspended","hosting_restored"):
         from services.hosting_lifecycle import current_notice
         return current_notice(message)
@@ -166,6 +170,9 @@ def current_message(message):
     renewal=re.fullmatch(r"invoice:([1-9][0-9]{0,18}):(renewal_reminder|issued)",message.idempotency_key)
     if renewal:
         invoice=Invoice.objects.select_related("client","order").filter(pk=int(renewal[1]),metadata__has_key="hosting_renewal_v1").first()
+        if invoice is None and renewal[2]=="issued" and message.template.key=="invoice_issued":
+            from .mail_events import invoice_current
+            return invoice_current(Invoice.objects.select_related("client","order").filter(pk=int(renewal[1])).first(),message.recipient)
         if not invoice or not invoice.client.is_active or invoice.client.email!=message.recipient:
             return False
         from services.renewals import reminder_context
@@ -330,6 +337,11 @@ def run_due_mail(limit=2):
     result={"enabled":enabled(),"accepted":0,"held":0,"quarantined":0}
     if not result["enabled"]:
         return result
+    from .mail_events import queue_reminders
+    try:
+        result["reminders"]=queue_reminders()
+    except DatabaseError:
+        result["reminders"]=0
     result["quarantined"]=quarantine_expired_attempts(limit=20)
     result["expired"]=expire_stale_queue()
     mail=_mail_settings()

@@ -118,4 +118,6 @@ def advance(domain,entry,grant,invoice,row,secret,adapter):
         finish_domain_order(order)
         AuditLog.objects.create(actor=None,action="live_domain_registration_confirmed",entity_type="Domain",
             entity_id=str(locked.pk),entity_name=locked.domain_name,details={"order":order.pk,"provider_order":proof["order_id"],"expires_at":expires.isoformat()})
+        from settings_registry.mail_events import queue_domain
+        queue_domain(locked)
     return "processed"

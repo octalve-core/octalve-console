@@ -162,6 +162,12 @@ export const adminNavGroups: DashboardNavGroup[] = [
         description: "Tickets and departments",
       },
       {
+        label: "Communications",
+        href: routes.admin.communications,
+        icon: "bell",
+        description: "Email templates, invoice design and delivery",
+      },
+      {
         label: "Knowledge Base",
         href: routes.admin.knowledgeBase,
         icon: "bookOpen",

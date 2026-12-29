@@ -24,6 +24,7 @@ export const routes = {
     integrations: "/admin/integrations",
     provisioning: "/admin/provisioning",
     support: "/admin/support",
+    communications: "/admin/settings/notifications",
     knowledgeBase: "/admin/knowledge-base",
     auditLogs: "/admin/audit-logs",
     reports: "/admin/reports",

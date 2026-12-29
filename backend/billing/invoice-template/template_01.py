@@ -62,7 +62,7 @@ class _NumberedCanvas(canvas.Canvas):
         super().save()
 
 
-def render(document: "InvoiceDocument") -> bytes:
+def render(document: "InvoiceDocument", *, branded=False) -> bytes:
     """Render a fully server-authorized, frozen document snapshot."""
     stream = BytesIO()
     pdf = _NumberedCanvas(stream, pagesize=A4, pageCompression=1)
@@ -78,12 +78,22 @@ def render(document: "InvoiceDocument") -> bytes:
         pdf.drawString(LEFT, 48, "OCTALVE CLOUD")
         pdf.setFont("Helvetica", 7.5)
         pdf.setFillColor(MUTED)
-        pdf.drawString(146, 48, "Billing document, not independent proof of payment")
+        if branded:
+            from settings_registry.communication_brand import TAGLINE
+            pdf.drawString(146, 48, TAGLINE)
+        else:
+            pdf.drawString(146, 48, "Billing document, not independent proof of payment")
 
     def heading(continuation=False):
         nonlocal y
-        pdf.setFillColor(BLUE)
-        pdf.rect(0, HEIGHT - 9, WIDTH, 9, stroke=0, fill=1)
+        if branded:
+            from settings_registry.communication_brand import COLOURS
+            for index,colour in enumerate(COLOURS):
+                pdf.setFillColor(HexColor(colour))
+                pdf.rect(index*WIDTH/4,HEIGHT-9,WIDTH/4,9,stroke=0,fill=1)
+        else:
+            pdf.setFillColor(BLUE)
+            pdf.rect(0, HEIGHT - 9, WIDTH, 9, stroke=0, fill=1)
         try:
             pdf.drawImage(
                 ImageReader(BytesIO(document.logo)), LEFT, HEIGHT - 110,
