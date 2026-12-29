@@ -159,6 +159,9 @@ def verify_connection(request,connection_id):
         elif row.adapter_key in ("namecheap", "opensrs"):
             from .extra_registrar_readback import verify_registrar_access
             proof = verify_registrar_access(row.adapter_key, row.public_settings, secrets["api_key"], row.environment)
+        elif row.adapter_key in ("spaceship", "dynadot"):
+            from .modern_registrar_inventory import verify_access
+            proof = verify_access(row.adapter_key, secrets, row.environment)
         elif row.adapter_key=="brevo":
             proof=brevo_readback(secrets["api_key"])
         elif row.adapter_key=="resend":
@@ -191,6 +194,9 @@ def verify_connection(request,connection_id):
                         connection=current,version=current.current_version,revoked_at__isnull=True).exists()):
                 raise VaultUnavailable()
             verify_chain(current)
+            if current.adapter_key == "dynadot":
+                from .registrar_balance import record_locked
+                record_locked(current, proof["balances"])
             AuditLog.objects.create(actor=request.user,action="provider_connection_test",
                 entity_type="IntegrationConnection",entity_id=str(row.pk),
                 entity_name=row.adapter_key,details={

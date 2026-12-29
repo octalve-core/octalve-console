@@ -121,6 +121,33 @@ export const domains:readonly Integration[]=[
   "stage": "Research"
  },
  {
+  "slug": "spaceship",
+  name: "Spaceship",
+  category: "Domains",
+  summary: "Connect your Spaceship production account and import standard wholesale domain costs.",
+  "documentation": "https://docs.spaceship.dev/",
+  guide: "Create a dedicated API key and secret",
+  requirements: [
+   {label:"API key",guidance:"Create a credential with domain pricing access.",sensitive:true},
+   {label:"API secret",guidance:"Copy the matching secret into the encrypted vault.",sensitive:true}
+  ],
+  capabilities:["Live TLD pricing and currency detection. Supplier fulfillment is not yet available through this connection."],
+  stage:"Read-only"
+ },
+ {
+  "slug": "dynadot",
+  name: "Dynadot",
+  category: "Domains",
+  summary: "Connect your Dynadot reseller account to import standard prices and monitor available funds.",
+  "documentation": "https://www.dynadot.com/domain/api-commands",
+  guide: "Enable the production API in your Dynadot account",
+  requirements: [
+   {label:"API key",guidance:"Create the production API key and configure required IP restrictions.",sensitive:true}
+  ],
+  capabilities:["Live account balance and standard TLD costs. Supplier fulfillment is not yet available through this connection."],
+  stage:"Read-only"
+ },
+ {
   "slug": "cloudflare-registrar",
   "name": "Cloudflare Registrar",
   "category": "Domains",

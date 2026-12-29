@@ -25,6 +25,7 @@ from providers.connection_vault import VaultUnavailable, unseal_version
 from providers.connection_audit import verify_chain
 from providers.extra_registrar_readback import namecheap_price_inventory, opensrs_price_inventory
 from providers.connection_verification import ProviderReadbackFailed
+from providers.modern_registrar_inventory import ADAPTERS as MODERN_ADAPTERS, price_inventory as modern_inventory
 from providers.registrar_live_policy import identity, ready, token
 from providers.registrar_names import standard_pricing_candidate, STANDARD_TLDS
 from providers.resellerclub_live import ResellerClubUnavailable
@@ -39,7 +40,7 @@ HEADERS = {"Cache-Control": "private, no-store"}
 SCOPES = ("domains", "hosting")
 IMPORT_SALT = "domains.supplier-price-import.v1"
 CATALOGUE_LIMIT = 500
-INVENTORY_ONLY_ADAPTERS = ("namecheap", "opensrs")
+INVENTORY_ONLY_ADAPTERS = ("namecheap", "opensrs", *sorted(MODERN_ADAPTERS))
 IMPORT_ADAPTERS = tuple(LIVE_AVAILABILITY_ADAPTERS) + INVENTORY_ONLY_ADAPTERS
 
 
@@ -114,7 +115,7 @@ def _import_input(data):
         for item in samples:
             if not isinstance(item, dict) or set(item) != {"domain", "expected_revision"} or type(item["expected_revision"]) is not int or item["expected_revision"] < 0:
                 raise ValidationError("Invalid sample or revision.")
-            if row.adapter_key == "namecheap" and isinstance(item["domain"], str) and item["domain"].startswith("."):
+            if row.adapter_key in ("namecheap", *MODERN_ADAPTERS) and isinstance(item["domain"], str) and item["domain"].startswith("."):
                 tld = item["domain"]
                 if len(tld)>50 or not TLD_RE.fullmatch(tld):
                     raise ValidationError("Unsupported standard extension.")
@@ -138,7 +139,8 @@ def pricing_token(connection):
         raise VaultUnavailable()
     verify_chain(connection)
     version = IntegrationCredentialVersion.objects.get(connection=connection, version=connection.current_version, revoked_at__isnull=True)
-    return unseal_version(version)["api_key"]
+    values = unseal_version(version)
+    return values if connection.adapter_key in MODERN_ADAPTERS else values["api_key"]
 
 
 @sensitive_variables("secret", "credentials")
@@ -152,7 +154,12 @@ def _supplier_costs(row, domains):
         # The adapters are fixed-origin, read-only and bounded. No database work
         # happens inside the threads; each supplier request owns its own session.
         with ThreadPoolExecutor(max_workers=3) as executor:
-            if row.adapter_key == "namecheap":
+            if row.adapter_key == "dynadot":
+                inventory = modern_inventory(row.adapter_key, secret)
+                quotes = [inventory.get(tld, {}) for tld in domains]
+            elif row.adapter_key in MODERN_ADAPTERS:
+                quotes = [modern_inventory(row.adapter_key, secret, tld) for tld in domains]
+            elif row.adapter_key == "namecheap":
                 quotes = list(executor.map(lambda tld: namecheap_price_inventory(row.public_settings, secret, tld), domains))
             elif row.adapter_key == "opensrs":
                 quotes = list(executor.map(lambda item: opensrs_price_inventory(row.public_settings, secret, item["domain"]), domains.values()))
@@ -261,7 +268,9 @@ def bulk_tld_import(request):
         check_mutation(request.user, data["confirm_password"], data["totp_code"])
         snapshot = identity(row)
         try:
-            if row.adapter_key == "namecheap":
+            if row.adapter_key in MODERN_ADAPTERS:
+                inventory = modern_inventory(row.adapter_key, pricing_token(row))
+            elif row.adapter_key == "namecheap":
                 inventory = namecheap_price_inventory(row.public_settings, pricing_token(row))
             else:
                 secret = pricing_token(row)
@@ -378,7 +387,7 @@ def bulk_tld_import(request):
                 metadata["period_pricing_v1"] = {"revision": revision, "currency": "NGN", "description": previous.get("description", card.description) or "",
                     **{op: {"1": str(prices[op]), **{term: (
                         previous.get(op, {}).get(term) if same_supplier and previous.get(op, {}).get("1") == str(prices[op]) and previous.get(op, {}).get(term) is not None
-                        else str(prices[op] + prices["renewal"] * (int(term)-1)) if action == "commit" and prices[op] + prices["renewal"] * (int(term)-1) <= Decimal("99999999.99")
+                        else str(prices[op] + prices["renewal"] * (int(term)-1)) if current.adapter_key not in MODERN_ADAPTERS and action == "commit" and prices[op] + prices["renewal"] * (int(term)-1) <= Decimal("99999999.99")
                         else None) for term in ("2", "3", "5", "10")}} for op in ("registration", "renewal")},
                     "transfer_price": str(transfer), "markup_rule": individual}
                 if preserve_prices:

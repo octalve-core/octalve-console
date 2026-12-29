@@ -6,6 +6,7 @@ import {ProviderLogo} from "./ProviderLogo";
 import {ProviderRequirements} from "./ProviderRequirements";
 import {SecureConnectionSetup} from "./SecureConnectionSetup";
 import {SavedConnectionActions} from "./SavedConnectionActions";
+import {RegistrarCredentialRotation} from "./RegistrarCredentialRotation";
 import {PaystackTestBindingPanel} from "../components/PaystackTestBindingPanel";
 import {RegistrarQuotePanel} from "./RegistrarQuotePanel";
 import type {DraftConnection} from "./connection-readback";
@@ -37,7 +38,16 @@ export function ProviderSideSheet({item,onClose,drafts,overviewStatus,onSaved}:{
     <p className="text-sm font-medium">{c.label}</p>
     <p className="mt-1 text-xs text-console-muted">{c.environment==="test"?"Test":"Live"} account · Version {c.credential_version} · {c.state==="revoked"?"Access revoked":c.verification_status==="verified"?"Verified":c.verification_status==="recheck_required"?"Recheck access":c.supports_verification===false?"Credentials saved":"Awaiting verification"}</p>
     {c.last_verified_at&&c.state==="draft"?<p className="mt-1 text-xs text-console-muted">Last verified: {new Date(c.last_verified_at).toLocaleString("en-GB")}</p>:null}
+    {c.supplier_balance?<div className="mt-3 rounded-lg border border-console-line bg-white p-3 text-xs">
+      <p className="font-medium">Supplier balance</p>
+      {c.supplier_balance.state==="unsupported"?<p className="mt-1 text-console-muted">Not exposed by the supplier API.</p>:c.supplier_balance.state==="available"||c.supplier_balance.state==="stale"?<>
+       <div className="mt-2 grid grid-cols-2 gap-2">{Object.entries(c.supplier_balance.balances??{}).map(([currency,amount])=><p key={currency} className="text-sm tabular-nums">{currency} {amount}</p>)}</div>
+       {c.supplier_balance.state==="stale"?<p className="text-amber-700">Last known balance — refresh pending.</p>:null}
+      </>:<p className="mt-1 text-console-muted">{c.supplier_balance.state==="unavailable"?"Balance unavailable":"Verify access to retrieve balance"}</p>}
+      {c.supplier_balance.checked_at?<p className="mt-1 text-console-muted">{new Date(c.supplier_balance.checked_at).toLocaleString("en-GB")}</p>:null}
+    </div>:null}
     <SavedConnectionActions connection={c} onVerified={onSaved}/>
+    <RegistrarCredentialRotation connection={c} onSaved={onSaved}/>
     {item.slug==="cloudflare-registrar-live"&&c.state==="draft"?<RegistrarQuotePanel connectionId={c.id}/>:null}
    </div>)}
    <p className="text-xs text-console-muted">Verify each saved connection before use. Account creation, DNS changes and purchases require separate approval.</p>

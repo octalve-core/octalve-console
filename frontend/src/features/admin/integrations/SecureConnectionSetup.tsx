@@ -103,8 +103,8 @@ export function SecureConnectionSetup({item,onSaved}:{item:Integration;onSaved:(
     <label className="block text-xs">Connection name
      <input name="label" required minLength={2} maxLength={120} placeholder={item.slug==="cloudflare-dns"?"Octalve DNS — octalve.com":"e.g. Main business account"} className={fieldStyle}/></label>
     <label className="block text-xs">Account type
-     <select name="environment" required className={fieldStyle} defaultValue={item.slug==="cloudflare-dns"?"live":"test"}>
-      <option value="test">Test account</option><option value="live">Live account</option>
+     <select name="environment" required className={fieldStyle} defaultValue={["cloudflare-dns","spaceship","dynadot"].includes(item.slug)?"live":"test"}>
+      {!["spaceship","dynadot"].includes(item.slug)?<option value="test">Test account</option>:null}<option value="live">Live account</option>
      </select></label>
    </div>
    {Object.entries(schema.fields).map(([key,kind])=><label key={key} className="block text-xs">{labelFor(key)}

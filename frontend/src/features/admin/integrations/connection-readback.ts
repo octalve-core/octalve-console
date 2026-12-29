@@ -3,6 +3,7 @@ export type DraftConnection={
  id:string;adapter_key:string;label:string;environment:"test"|"live";
  state:"draft"|"revoked";credential_version:number;credential_configured:boolean;execution_enabled:false;
  verification_status:"verified"|"awaiting_verification"|"recheck_required"|"revoked";
+ supplier_balance?:{state:"unsupported"|"not_checked"|"available"|"stale"|"unavailable";checked_at?:string;balances?:Record<string,string>}|null;
  last_verified_at:string|null;supports_verification?:boolean;hosting_policy_available?:boolean;
 };
 type ConnectionResponse={results:DraftConnection[];truncated:boolean;execution_enabled:false};
