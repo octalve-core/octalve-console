@@ -5,6 +5,7 @@ https://www.dynadot.com/domain/api-commands (stable API3 tld_price/balance).
 Do not use Dynadot's beta REST mutation contract in production. Never treat a
 catalogue price as availability, ownership or payment evidence.
 """
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 import re
 import time
@@ -167,8 +168,8 @@ def price_inventory(adapter, credentials, tld=None, *, session_factory=None, exc
         if tld is not None and _extension(tld) != tld:
             raise ProviderReadbackFailed()
         if adapter == 'dynadot':
-            # API3 tld_price returns the pricing inventory. No guessed paging parameters.
-            data = _get(adapter, credentials, 'tld_price', session_factory=session_factory)
+            # API3 documents these pagination parameters. Keep the complete response bounded.
+            data = _get(adapter, credentials, 'tld_price', {'count_per_page': 2000, 'page_index': 1}, session_factory=session_factory)
             result = _dynadot_inventory(data)
             return result[tld] if tld else {k:v for k,v in result.items() if k not in exclude}
         if adapter != 'spaceship':
@@ -179,24 +180,19 @@ def price_inventory(adapter, credentials, tld=None, *, session_factory=None, exc
                 raise ProviderReadbackFailed()
             return _spaceship_price(data)
         result, seen = {}, set()
-        total = None
-        deadline = time.monotonic() + 90
-        for offset in range(0, 2000, 25):
-            if time.monotonic() >= deadline:
-                raise ProviderReadbackFailed()
-            if offset and offset % 500 == 0:
-                # Respect the supplier's shared pricing limit of 25/5s.
-                time.sleep(5)
-            page = _get(adapter, credentials, '/tlds/pricing', {'take':25,'skip':offset}, session_factory=session_factory)
+        def read_page(offset):
+            return _get(adapter, credentials, '/tlds/pricing', {'take':25,'skip':offset},
+                        session_factory=session_factory)
+        def consume(page, offset, total):
             items = page['items']
-            if type(page['total']) is not int or not 0 <= page['total'] <= 2000 or not isinstance(items, list) or len(items) > 25:
-                raise ProviderReadbackFailed()
-            if total is None:
-                total = page['total']
-            if page['total'] != total or len(items) != min(25, max(0,total-offset)):
+            if (type(page['total']) is not int or page['total'] != total
+                    or not isinstance(items, list) or len(items) != min(25, max(0,total-offset))):
                 raise ProviderReadbackFailed()
             for item in items:
-                tld_key = _extension(item['tld'])
+                try:
+                    tld_key = _extension(item['tld'])
+                except ProviderReadbackFailed:
+                    continue
                 if tld_key in seen:
                     raise ProviderReadbackFailed()
                 seen.add(tld_key)
@@ -206,8 +202,25 @@ def price_inventory(adapter, credentials, tld=None, *, session_factory=None, exc
                     result[tld_key] = _spaceship_price(item)
                 except ProviderReadbackFailed:
                     continue
-            if offset + len(items) >= total:
-                break
+        started = time.monotonic()
+        first = read_page(0)
+        total = first['total']
+        if type(total) is not int or not 0 <= total <= 2000:
+            raise ProviderReadbackFailed()
+        consume(first, 0, total)
+        offsets = list(range(25,total,25))
+        # At most 20 requests per burst, below the documented 25/5s limit.
+        # Five concurrent fixed-origin reads avoid one request per extension.
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for i in range(0,len(offsets),19):
+                if i:
+                    time.sleep(max(0,5-(time.monotonic()-window_started)))
+                if time.monotonic()-started >= 14:
+                    raise ProviderReadbackFailed()
+                window_started = time.monotonic()
+                window = offsets[i:i+19]
+                for offset, page in zip(window,pool.map(read_page,window)):
+                    consume(page,offset,total)
         return result
     except (KeyError, TypeError, AttributeError, ValueError, InvalidOperation):
         raise ProviderReadbackFailed() from None

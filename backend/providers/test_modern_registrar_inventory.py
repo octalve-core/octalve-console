@@ -55,3 +55,25 @@ class ModernRegistrarInventoryTests(SimpleTestCase):
             verify_access("spaceship",{},"test")
         with patch("providers.modern_registrar_inventory.price_inventory"):
             self.assertFalse(verify_access("spaceship",{},"live")["balance_supported"])
+
+    def test_fixed_origin_tls_and_no_redirects(self):
+        import json
+        from unittest.mock import MagicMock
+        from providers.modern_registrar_inventory import _get
+        session = MagicMock()
+        response = session.get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {}
+        response.iter_content.return_value = [json.dumps(spaceship("com")).encode()]
+        credentials = {"api_key":"fixture-key-only","api_secret":"fixture-secret-only"}
+        self.assertEqual(_get("spaceship",credentials,"/tlds/com/pricing",
+                              session_factory=lambda:session)["tld"],"com")
+        session.get.assert_called_once_with("https://spaceship.dev/api/v1/tlds/com/pricing",params=None,
+            headers={"X-API-Key":"fixture-key-only","X-API-Secret":"fixture-secret-only","Accept":"application/json"},
+            timeout=(3,8),verify=True,allow_redirects=False,stream=True)
+        self.assertFalse(session.trust_env)
+        response.status_code = 302
+        with self.assertRaises(ProviderReadbackFailed):
+            _get("spaceship",credentials,"/tlds/com/pricing",session_factory=lambda:session)
+        with self.assertRaises(ProviderReadbackFailed):
+            _get("dynadot",credentials,"register",session_factory=lambda:session)

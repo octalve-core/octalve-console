@@ -269,8 +269,7 @@ def bulk_tld_import(request):
         snapshot = identity(row)
         try:
             if row.adapter_key in MODERN_ADAPTERS:
-                existing_extensions = set(TLDPricing.objects.values_list("tld", flat=True))
-                inventory = modern_inventory(row.adapter_key, pricing_token(row), exclude=existing_extensions)
+                inventory = modern_inventory(row.adapter_key, pricing_token(row))
             elif row.adapter_key == "namecheap":
                 inventory = namecheap_price_inventory(row.public_settings, pricing_token(row))
             else:
