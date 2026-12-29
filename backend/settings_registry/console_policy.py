@@ -160,11 +160,11 @@ def invoice_issuance_policy():
     values={item["key"]:item["value"] for item in data["fields"]}
     for key in ("invoice_prefix","reminder_days","pdf_template","invoice_footer"):
         _validated(MANIFEST["invoices"][key][1],values[key])
-    from billing.invoice_pdf import CURRENT_TEMPLATE_ID
+    from billing.invoice_pdf import default_template_id
     return {
         "prefix":values["invoice_prefix"],
         "due_days":7,  # Timing remains the certified fixed billing rule until financial gate.
         "footer":values["invoice_footer"],
-        "template_id":CURRENT_TEMPLATE_ID,
+        "template_id":default_template_id(),
         "revision":data["revision"],
     }

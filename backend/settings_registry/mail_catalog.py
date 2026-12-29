@@ -58,6 +58,8 @@ def allowed_fields(key):
         return COMMON | ORDER
     if key.startswith("domain_"):
         return COMMON | DOMAIN
+    if key=="hosting_ready":
+        return COMMON | SERVICE
     if key in ("hosting_suspended","hosting_restored"):
         return COMMON | {"service.label","invoice.number"}
     if key in ("hosting_cancellation_notice","hosting_termination_notice"):

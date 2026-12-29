@@ -58,6 +58,15 @@ export function MailTemplateWorkbench(){
   }catch{setError("Template not saved. Reload if another administrator changed it, or review your fields.");}
   finally{setSaving(false);}
  }
+ async function activateConnected(){
+  if(saving||dirty||!window.confirm("Enable connected transactional templates? No email is sent by this action. Future eligible events and due reminders will use the configured delivery worker."))return;
+  setSaving(true);setError("");setNotice("");
+  try{const result=await api.post<{activated:Template[];skipped:string[]}>(endpoint+"activate-connected/",{confirm:true});
+   setItems(rows=>rows.map(t=>result.activated.find(a=>a.id===t.id)??t));
+   const updated=result.activated.find(t=>t.id===selected);if(updated)setValues(editable(updated));
+   setNotice(result.activated.length+" connected templates enabled."+(result.skipped.length?" "+result.skipped.length+" require content correction.":""));
+  }catch{setError("Templates could not be enabled.");}finally{setSaving(false);}
+ }
  async function duplicate(){if(!current||saving)return;setSaving(true);try{
   const result=await api.post<Template>(endpoint+current.id+"/duplicate/",{});setItems(rows=>[...rows,result]);choose(result);setNotice("Inactive copy created.");
  }catch{setError("Could not duplicate the template.");}finally{setSaving(false);}}
@@ -74,6 +83,7 @@ export function MailTemplateWorkbench(){
    <a href="/admin/invoice-designer" className="px-1 py-3 text-sm font-medium text-console-muted hover:text-console-primary">Invoice Studio</a>
    <button type="button" onClick={()=>{setTab("delivery");void refreshDelivery();}} className={"border-b-2 px-1 py-3 text-sm font-medium "+(tab==="delivery"?"border-console-primary text-console-primary":"border-transparent text-console-muted")}>Delivery history</button>
    <a href="/admin/settings/mail" className="px-1 py-3 text-sm text-console-muted">Sender settings</a>
+   {tab==="templates"&&items.some(t=>t.event_connected&&t.is_system&&!t.is_active)?<button type="button" onClick={()=>void activateConnected()} disabled={busy||saving||dirty} className={button+" ml-auto"}>Enable connected templates</button>:null}
   </nav>
   {error?<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>:null}
   {notice?<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>:null}

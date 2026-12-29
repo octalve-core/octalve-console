@@ -184,3 +184,21 @@ class ConsoleMailPolicyTests(TestCase):
   message.recipient=self.customer.email
   message.idempotency_key="customer:9999999:welcome"
   self.assertFalse(current_message(message))
+
+
+ def test_bulk_activation_only_enables_connected_events_and_never_sends(self):
+  self.api.force_authenticate(user=self.admin)
+  base="/api/settings/console-mail/templates/"
+  self.api.post(base+"bootstrap/",{},format="json")
+  self.assertEqual(self.api.post(base+"activate-connected/",{},format="json").status_code,400)
+  self.api.force_authenticate(user=self.customer)
+  self.assertEqual(self.api.post(base+"activate-connected/",{"confirm":True},format="json").status_code,403)
+  self.api.force_authenticate(user=self.admin)
+  result=self.api.post(base+"activate-connected/",{"confirm":True},format="json")
+  self.assertEqual(result.status_code,200,result.data)
+  self.assertFalse(result.data["skipped"])
+  self.assertTrue(EmailTemplate.objects.get(key="welcome").is_active)
+  self.assertFalse(EmailTemplate.objects.get(key="promotion").is_active)
+  self.assertFalse(EmailTemplate.objects.get(key="vps_ready").is_active)
+  self.assertFalse(ConsoleMailOutbox.objects.exists())
+  self.assertFalse(self.api.post(base+"activate-connected/",{"confirm":True},format="json").data["activated"])

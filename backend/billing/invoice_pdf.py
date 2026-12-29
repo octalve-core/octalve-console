@@ -35,7 +35,7 @@ def default_template_id():
     configured = getattr(settings, "OCTALVE_INVOICE_TEMPLATE_ID", CURRENT_TEMPLATE_ID)
     if not isinstance(configured, str) or configured not in TEMPLATE_REGISTRY:
         raise ValueError("Unsupported default invoice template configuration")
-    return configured
+    return CURRENT_TEMPLATE_ID if configured == DEFAULT_TEMPLATE_ID else configured
 
 
 

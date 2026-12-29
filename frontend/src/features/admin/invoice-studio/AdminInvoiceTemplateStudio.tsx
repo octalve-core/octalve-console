@@ -40,6 +40,7 @@ export function AdminInvoiceTemplateStudio(){
     <a href="/admin/settings/notifications" className="px-1 py-3 text-sm font-medium text-console-muted hover:text-console-primary">Email templates</a>
     <span className="border-b-2 border-console-primary px-1 py-3 text-sm font-medium text-console-primary">Invoice Studio</span>
     <ActionLink href="/admin/billing/invoices" variant="outline">Invoices</ActionLink>
+    <ActionLink href="/admin/settings/invoices" variant="outline">Invoice policies</ActionLink>
    </nav>
    {status==="loading"?<Panel><p role="status" className="text-sm text-console-muted">Loading invoice designs…</p></Panel>:null}
    {status==="error"?<Panel><p role="alert" className="text-sm text-rose-700">Invoice templates could not be loaded.</p></Panel>:null}

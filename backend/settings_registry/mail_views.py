@@ -187,3 +187,22 @@ class TemplateBootstrapView(APIView):
         for item in created:
             EmailTemplateRevision.objects.create(template=item,revision=1,actor=request.user,snapshot=snapshot(item))
     return Response({"created":len(created)},headers={"Cache-Control":"private, no-store"})
+
+class TemplateActivateConnectedView(APIView):
+ permission_classes=[IsAuthenticated,SuperAdminSettings]
+ def post(self,request):
+    if request.data!={"confirm":True}:
+        return Response({"detail":"Confirm activation of connected event templates."},status=400)
+    keys=[key for key,event in EVENTS.items() if event[3]]
+    activated=[];skipped=[]
+    with transaction.atomic():
+        for obj in EmailTemplate.objects.select_for_update().filter(key__in=keys,is_system=True,is_active=False).order_by("pk"):
+            try:apply_content(obj,{"is_active":True})
+            except ValueError:
+                skipped.append(obj.key);continue
+            obj.save()
+            latest=obj.revisions.order_by("-revision").first()
+            EmailTemplateRevision.objects.create(template=obj,actor=request.user,
+                revision=(latest.revision if latest else 0)+1,snapshot=snapshot(obj))
+            activated.append(serialize(obj))
+    return Response({"activated":activated,"skipped":skipped},headers={"Cache-Control":"private, no-store"})

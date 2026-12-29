@@ -46,7 +46,7 @@ def invoice_current(invoice, recipient):
         return False
     order=invoice.order
     if (order.client_id!=invoice.client_id or order.source not in ("web","api","renewal")
-            or order.status not in ("pending_payment","paid","provisioning","provisioned")
+            or order.status not in ("pending_payment","paid","ready_for_provisioning","provisioning","provisioned")
             or invoice.status not in ("unpaid","partially_paid","overdue","paid")
             or invoice.total<=0 or invoice.total!=order.total or invoice.currency!=order.currency):
         return False
