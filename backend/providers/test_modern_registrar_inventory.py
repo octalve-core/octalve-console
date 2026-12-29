@@ -1,0 +1,57 @@
+from unittest.mock import patch
+from django.test import SimpleTestCase
+
+from providers.connection_verification import ProviderReadbackFailed
+from providers.modern_registrar_inventory import (
+    _spaceship_price, _dynadot_inventory, dynadot_balances, price_inventory, verify_access,
+)
+
+
+def term(regular, final="1.00", currency="USD"):
+    return {"period": {"value": 1, "unit": "y"}, "priceInDefaultCurrency": {
+        "regularPrice": {"amount": regular, "currency": currency},
+        "finalPrice": {"amount": final, "currency": currency},
+    }}
+
+
+def spaceship(tld):
+    return {"tld": tld, "prices": {"register":[term("9.98")], "renew":[term("10.98")],
+                                  "transfer":[term("0.00")]}}
+
+
+class ModernRegistrarInventoryTests(SimpleTestCase):
+    def test_regular_not_promotional_and_zero_transfer_not_invented(self):
+        self.assertEqual(_spaceship_price(spaceship("com")), {
+            "currency":"USD", "registration_cost":"9.98", "renewal_cost":"10.98"})
+        invalid = spaceship("com")
+        invalid["prices"]["renew"] = [term("10.98", currency="GBP")]
+        with self.assertRaises(ProviderReadbackFailed):
+            _spaceship_price(invalid)
+
+    def test_catalogue_import_across_120_extensions(self):
+        items = [spaceship("tld"+str(i)) for i in range(126)]
+        def page(adapter, credentials, path, params=None, **kwargs):
+            return {"items":items[params["skip"]:params["skip"]+25], "total":len(items)}
+        with patch("providers.modern_registrar_inventory._get", side_effect=page) as get:
+            result = price_inventory("spaceship", {}, exclude={".tld0"})
+        self.assertEqual(len(result),125)
+        self.assertEqual(get.call_count,6)
+        self.assertNotIn(".tld0",result)
+
+    def test_dynadot_sale_and_term_safeguards(self):
+        item = {"Tld":"com","OnSale":"No","minDuration":1,"maxDuration":10,
+                "Price":{"Unit":"(Price/1 year)","Register":"10.00","Renew":"11.00","Transfer":"0.00"}}
+        data = {"TldPriceResponse":{"ResponseCode":0,"Status":"success","Currency":"USD",
+            "TldPrice":[item,{**item,"Tld":"net","OnSale":"Yes"},{**item,"Tld":"ai","minDuration":2}]}}
+        self.assertEqual(_dynadot_inventory(data), {".com":{"currency":"USD",
+            "registration_cost":"10.00","renewal_cost":"11.00"}})
+
+    def test_balance_exact_and_unknown_not_zero(self):
+        data = {"GetAccountBalanceResponse":{"ResponseCode":0,"Status":"success",
+                    "BalanceList":[{"Currency":"USD","Amount":"0.00"},{"Currency":"EUR","Amount":"12.34"}]}}
+        with patch("providers.modern_registrar_inventory._get",return_value=data):
+            self.assertEqual(dynadot_balances({}),{"USD":"0.00","EUR":"12.34"})
+        with self.assertRaises(ProviderReadbackFailed):
+            verify_access("spaceship",{},"test")
+        with patch("providers.modern_registrar_inventory.price_inventory"):
+            self.assertFalse(verify_access("spaceship",{},"live")["balance_supported"])

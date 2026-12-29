@@ -102,6 +102,8 @@ SCHEMAS = {
 # These schemas admit credential storage only. Each runtime must separately
 # implement its authentication and supported operations before it consumes them.
 for key, name, fields, secrets, ports, guide in (
+    ("spaceship", "Spaceship", {}, ("api_key", "api_secret"), (), "https://docs.spaceship.dev/"),
+    ("dynadot", "Dynadot Reseller", {}, ("api_key",), (), "https://www.dynadot.com/domain/api-commands"),
     ("resellerclub", "ResellerClub", {"reseller_id": "name"}, ("api_key",), (),
      "https://manage.resellerclub.com/kb/answer/753"),
     ("namecheap", "Namecheap", {"api_username": "name", "client_ip": "public_ip"}, ("api_key",), (),
@@ -128,7 +130,7 @@ for key, name, fields, secrets, ports, guide in (
 ):
     SCHEMAS[key] = {"name": name, "fields": fields, "secrets": secrets, "ports": ports, "guide": guide}
 
-READBACK_ADAPTERS = frozenset({"namecheap", "opensrs", "digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "google-web-risk", "google-gemini", "google-pagespeed"})
+READBACK_ADAPTERS = frozenset({"spaceship", "dynadot", "namecheap", "opensrs", "digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "google-web-risk", "google-gemini", "google-pagespeed"})
 
 
 def public_catalog():
@@ -205,6 +207,8 @@ def validate_secrets(adapter, data, environment=None):
         min_length = 32 if adapter == "opanel" else 12
         if not isinstance(v,str) or not (min_length<=len(v)<=4096) or v.strip()!=v or any(ord(c)<32 for c in v):
             raise ValidationError({"secrets":"A credential value has invalid length or characters."})
+    if adapter in ("spaceship", "dynadot") and environment != "live":
+        raise ValidationError({"secrets":"Use a live registrar account."})
     if adapter == "paystack":
         key=data["secret_key"]
         if not re.fullmatch(r"sk_(?:test|live)_[A-Za-z0-9_-]{12,200}", key):
