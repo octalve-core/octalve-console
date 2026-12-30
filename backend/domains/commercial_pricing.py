@@ -200,11 +200,19 @@ def fresh_publication_quote(actor, connection_id, tld):
             if proof.get("registrable") is not True:
                 raise ProviderReadbackFailed()
             currency=proof["currency"]
-            costs={op: _publication_number(proof[op+"_cost"],"supplier cost") for op in ("registration","renewal")}
+            costs={op: _publication_number(proof[op+"_cost"],"supplier cost") for op in ("registration","renewal","transfer") if op+"_cost" in proof}
         else:
             currency, prepared = _supplier_costs(row, {tld: {"domain":domain, "expected_revision":0}})
             _, _, costs = prepared[0]
         terms = [1]
+        term_costs = {}
+        if row.adapter_key == "namecheap":
+            term_costs = {
+                term: str(_publication_number(value, "supplier term cost"))
+                for term, value in proof.get("registration_term_costs", {}).items()
+                if term in ("2", "3", "5", "10")
+            }
+            terms += [int(term) for term in term_costs]
         if row.adapter_key == "cloudflare-registrar-live":
             try:
                 supported = CloudflareINT01(row.public_settings["account_id"], FixedCloudflareTransport(pricing_token(row))).supported_registration_terms(tld[1:], live=True)
@@ -216,7 +224,8 @@ def fresh_publication_quote(actor, connection_id, tld):
         return {"actor_id":str(actor.pk), "connection_id":str(row.pk), "credential_version":row.current_version,
                 "connection_updated_at":row.updated_at.isoformat(), "tld":tld, "currency":currency,
                 "registration_terms":terms,
-                **{op+"_cost":str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key=="resellerclub"}}
+                **({"registration_term_costs":term_costs} if term_costs else {}),
+                **{op+"_cost":str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key in ("resellerclub","namecheap")}}
     except (ValueError, TypeError, AttributeError, CloudflareINT01Denied, IntegrationConnection.DoesNotExist,
             IntegrationCredentialVersion.DoesNotExist, VaultUnavailable, ResellerClubUnavailable, ProviderReadbackFailed):
         raise ValidationError("Current supplier prices are unavailable. Check the selected registrar connection.") from None

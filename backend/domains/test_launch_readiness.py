@@ -414,6 +414,15 @@ class RegistrarLaunchTests(TestCase):
 
 
     def test_namecheap_paid_reservation_and_receipt_no_replay(self):
+        self._namecheap_paid_flow()
+
+    def test_namecheap_paid_two_year_registration(self):
+        self._namecheap_paid_flow(years=2)
+
+    def test_namecheap_paid_transfer_no_replay(self):
+        self._namecheap_paid_flow(transfer=True)
+
+    def _namecheap_paid_flow(self, years=1, transfer=False):
         from . import live_registration as live
         from providers.connection_models import IntegrationConnection
         from payments.readback import ConfirmedGatewayPayment
@@ -424,16 +433,28 @@ class RegistrarLaunchTests(TestCase):
         route={"connection_id":"00000000-0000-4000-8000-000000000001","credential_version":1,"revision":1}
         cost={"revision":1,"currency":"USD","registration_cost":"10.20","renewal_cost":"12.20","ngn_per_unit":"1000"}
         self.rate.metadata={**self.rate.metadata,"published_registrar":route,"published_registrar_cost_v1":cost}
+        if years==2:
+            cost["registration_term_costs"]={"2":"24.40"}
+            self.rate.metadata["published_registration_terms_v1"]={"revision":1,"prices":{"2":"30000.00"}}
+        if transfer:
+            cost["transfer_cost"]="10.20"
         self.rate.save(update_fields=["metadata"])
         row=IntegrationConnection.objects.create(pk=route["connection_id"],adapter_key="namecheap",state="draft",environment="live",label="Fixture",public_settings={"api_username":"merchant","client_ip":"8.8.8.8"})
         gateway=PaymentGateway.objects.create(code="paystack",name="Live fixture",status="active",test_mode=False,config={"fixture":1})
         contact={"name":"Example Registrant","phone":"+234.8012345678","street":"Fixture Road","city":"Abuja","state":"FCT","country_code":"NG","postal_code":"900001"}
         config={"nameservers":["dns1.example.test","dns2.example.test"]}
-        self.supplier.live_domain_check.side_effect=lambda n:{"name":n,"registrable":True,"currency":"USD","registration_cost":"10.20","renewal_cost":"12.20"}
+        self.supplier.live_domain_check.side_effect=lambda n:{"name":n,"registrable":True,"currency":"USD","registration_cost":"10.20","renewal_cost":"12.20",**({"registration_term_costs":{"2":"24.40"}} if years==2 else {})}
         self.supplier.balance.return_value=Decimal("100")
         self.supplier.absent.return_value=True
         self.supplier.register.return_value={"domain_id":"13","order_id":"14","transaction_id":"15","charged_amount":"10.20"}
+        self.supplier.standard_transfer.side_effect=lambda n:{"name":n,"registrable":True,"currency":"USD","transfer_cost":"10.20"}
+        self.supplier.transfer_rows.return_value=[]
+        self.supplier.transfer.return_value={"transfer_id":"11","order_id":"14","transaction_id":"15","charged_amount":"10.20"}
+        self.supplier.transfer_readback.return_value={"state":"pending"}
         with ExitStack() as stack:
+            if transfer:
+                stack.enter_context(patch("domains.transfer_secret.seal",return_value="fixture-cipher"))
+                stack.enter_context(patch("domains.transfer_secret.open_code",return_value="abc!1234xyz"))
             for path in ("domains.live_registration.enabled","payments.live_reconciliation.enabled"):
                 stack.enter_context(patch(path,return_value=True))
             for path in ("domains.live_registration.resolve_live_key","payments.live_reconciliation.resolve_live_key","payments.live_binding.resolve_live_key"):
@@ -443,11 +464,15 @@ class RegistrarLaunchTests(TestCase):
             stack.enter_context(patch("domains.live_registration.connector",return_value=(row,"fixture",self.supplier)))
             stack.enter_context(patch("domains.live_registration.policy",return_value=config))
             stack.enter_context(self.settings(CLOUD_SETTLEMENT_COMMIT_ENABLED=True))
-            q=live.quote(self.owner,"nc-fixture.com")
-            a=live.accept(self.owner,q["quote"],contact)
+            q=live.quote(self.owner,"nc-fixture.com",operation="transfer" if transfer else "register",years=years)
+            a=live.accept(self.owner,q["quote"],contact,auth_code="abc!1234xyz" if transfer else None)
             d=Domain.objects.get(domain_name="nc-fixture.com")
             self.assertEqual(live.transition(d.pk),"held")
             self.supplier.register.assert_not_called()
+            self.supplier.transfer.assert_not_called()
+            if transfer:
+                self.assertEqual(d.epp_code_encrypted,"fixture-cipher")
+                self.assertNotEqual(d.epp_code,"abc!1234xyz")
             invoice=Invoice.objects.get(pk=a["invoice_id"])
             intent=PaymentIntent.objects.create(invoice=invoice,client=self.owner,gateway=gateway,reference="NC_FIXTURE_12345",status="pending",amount=invoice.total,currency="NGN",expires_at=timezone.now()+timedelta(minutes=10),metadata={"payment_mode":"live","gateway_binding":gateway.config})
             event=WebhookEvent.objects.create(gateway=gateway,event_id="nc-fixture-12345",event_type="charge.success",is_verified=True,payload={"mode":"live","binding":gateway.config,"intent_id":intent.pk,"reference":intent.reference,"remote_id":"12345"})
@@ -457,12 +482,23 @@ class RegistrarLaunchTests(TestCase):
             d.refresh_from_db()
             self.assertEqual(d.metadata[live.KEY]["state"],"uncertain")
             self.assertFalse(d.is_active)
+            if transfer:
+                self.assertEqual(live.transition(d.pk),"held")
+                self.supplier.transfer.assert_called_once()
+                self.supplier.transfer_readback.return_value={"state":"completed","domain_id":"13"}
             now=timezone.now().replace(hour=0,minute=0,second=0,microsecond=0)
-            self.supplier.domain_details.return_value={"domain_name":d.domain_name,"registered_at":now.isoformat(),"expires_at":(now+relativedelta(years=1)).isoformat(),"status":"Active","auto_renew":False,"premium":False,"registrant_email":self.owner.email,"registrant_verification":"supplier_confirmation_required","nameservers":config["nameservers"]}
+            self.supplier.domain_details.return_value={"domain_name":d.domain_name,"registered_at":now.isoformat(),"expires_at":(now+relativedelta(years=years)).isoformat(),"status":"Active","auto_renew":False,"premium":False,"registrant_email":self.owner.email,"registrant_verification":"supplier_confirmation_required","nameservers":config["nameservers"]}
             self.assertEqual(live.transition(d.pk),"processed")
             d.refresh_from_db()
             self.assertEqual(d.status,"active")
             self.assertEqual(d.provider_domain_id,"13")
             self.assertEqual(d.order_item.order.status,"provisioned")
             self.assertEqual(live.transition(d.pk),"held")
-            self.supplier.register.assert_called_once()
+            if transfer:
+                self.supplier.transfer.assert_called_once()
+                self.supplier.register.assert_not_called()
+                self.assertFalse(d.epp_code_encrypted)
+            else:
+                self.supplier.register.assert_called_once()
+                if years==2:
+                    self.assertEqual(self.supplier.register.call_args.kwargs["years"],2)

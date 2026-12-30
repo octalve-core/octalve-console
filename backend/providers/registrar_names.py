@@ -14,7 +14,7 @@ def require_standard_domain(value,adapter=None):
     if not isinstance(value,str) or len(value)>253 or value.startswith("xn--"):
         raise CloudflareINT01Denied()
     match=PATTERN.fullmatch(value)
-    allowed=("com","net") if adapter=="cloudflare-registrar-live" else (("com","net","org","info","biz") if adapter=="namecheap" else STANDARD_TLDS)
+    allowed=("com","net") if adapter=="cloudflare-registrar-live" else STANDARD_TLDS
     if not match or match[1] not in allowed:
         raise CloudflareINT01Denied()
     return value

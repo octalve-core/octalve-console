@@ -361,6 +361,26 @@ class TLDPriceSettingsTests(TestCase):
             self.assertEqual(self.client.post(URL+"publication/",body,format="json").status_code,409)
             vendor.assert_called_once()
 
+    def test_namecheap_publication_uses_exact_term_cost_ceiling(self):
+        self.assertEqual(self.client.post(URL,payload(tld=".com"),format="json").status_code,200)
+        row=IntegrationConnection.objects.create(adapter_key="namecheap",label="Live fixture",environment="live",state="draft",current_version=1,created_by=self.owner)
+        IntegrationCredentialVersion.objects.create(connection=row,version=1,key_id="v1",ciphertext="synthetic")
+        proof={"actor_id":str(self.owner.pk),"connection_id":str(row.pk),"credential_version":1,"connection_updated_at":row.updated_at.isoformat(),"tld":".com",
+               "currency":"USD","registration_cost":"10.00","renewal_cost":"12.00","registration_terms":[1,2,3],
+               "registration_term_costs":{"2":"25.00","3":"35.00"},"transfer_cost":"11.00"}
+        draft={"registration":{"1":"18430.50","2":"36861.00","3":"55000.00","5":"90000.00","10":None},
+               "renewal":{"1":"19000.00","2":None,"3":None,"5":None,"10":None},
+               "transfer_price":"18000.00","description":"Commercial fixture","markup_rule":None}
+        body={"action":"publish","tld":".com","expected_revision":1,"confirm_password":PASSWORD,"totp_code":"123456",
+              "supplier_connection_id":str(row.pk),"supplier_currency":"USD","ngn_per_supplier_unit":"1500","pricing_mode":"fixed","draft_prices":draft}
+        with patch("domains.commercial_pricing.fresh_publication_quote",return_value=proof):
+            res=self.client.post(URL+"publication/",body,format="json")
+        self.assertEqual(res.status_code,200,res.data)
+        self.assertEqual(res.data["published_registration_terms"],{"3":"55000.00"})
+        rate=TLDPricing.objects.get(tld=".com")
+        self.assertEqual(rate.metadata["published_registrar_cost_v1"]["registration_term_costs"],{"3":"35.00"})
+        self.assertEqual(rate.transfer_price,Decimal("18000.00"))
+
     def test_reviewed_registrar_bulk_import_preserves_existing(self):
         from .public_registrar import LIVE_AVAILABILITY_ADAPTERS
         connection=IntegrationConnection.objects.create(adapter_key="cloudflare-registrar-live",label="Cloudflare fixture",
