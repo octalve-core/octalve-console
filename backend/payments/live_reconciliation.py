@@ -40,10 +40,8 @@ def consume(event_id):
             or intent.metadata.get("payment_mode")!="live" or intent.metadata.get("gateway_binding")!=event.gateway.config):
         return "held"
     if intent.status!="completed" and (intent.is_expired() or intent.status in ("expired","failed")):
-        if event.gateway.code=="paystack":
-            from .financial_exceptions import verify_late_payment
-            return verify_late_payment(event,intent)
-        return "held"
+        from .financial_exceptions import verify_late_payment
+        return verify_late_payment(event,intent)
     try:
         settle_verified_intent(intent.pk,signed_event_id=event.pk)
         return "processed" if WebhookEvent.objects.filter(pk=event.pk,is_processed=True).exists() else "held"

@@ -90,6 +90,34 @@ def verify_gateway_intent(intent, *, getter=None, inspect_pilot=False, historica
     secret = gateway.get_secret_key()
     if not secret_matches_mode(gateway, secret, invoice):
         raise PaymentReadbackRejected("Gateway credential does not match approved execution mode.")
+    return _read_gateway_payment(intent, secret, getter=getter, inspect_pilot=inspect_pilot)
+
+
+def verify_late_gateway_payment(intent):
+    """Read only, for exceptional receipts; never relax the settlement entry point."""
+    from .domain_pilot_scope import is_pilot_invoice
+    from .live_binding import resolve_live_key
+    gateway, invoice = intent.gateway, intent.invoice
+    if (not getattr(settings, "CLOUD_GATEWAY_READBACK_ENABLED", False)
+            or gateway.code not in ("flutterwave", "monnify")
+            or gateway.test_mode or gateway.status != "active"
+            or is_pilot_invoice(invoice) or not invoice.order
+            or intent.status == "completed"
+            or not (intent.is_expired() or intent.status in ("failed", "expired"))
+            or invoice.client_id != intent.client_id or invoice.order.client_id != intent.client_id
+            or invoice.currency != intent.currency or invoice.order.currency != intent.currency
+            or not isinstance(intent.reference, str) or not REFERENCE.fullmatch(intent.reference)
+            or intent.metadata.get("payment_mode") != "live"
+            or intent.metadata.get("gateway_binding") != gateway.config):
+        raise PaymentReadbackRejected("Exceptional payment authority unavailable.")
+    secret = resolve_live_key(gateway)
+    if not secret_matches_mode(gateway, secret, invoice):
+        raise PaymentReadbackRejected("Exceptional payment credential unavailable.")
+    return _read_gateway_payment(intent, secret)
+
+
+def _read_gateway_payment(intent, secret, *, getter=None, inspect_pilot=False):
+    gateway, ref = intent.gateway, intent.reference
     if gateway.code=="monnify":
         try:
             data=read_monnify(intent)
