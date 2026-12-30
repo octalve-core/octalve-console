@@ -83,6 +83,7 @@ def qualify_integration_ui(page,width):
     sheet.get_by_role("button",name="Show Account password",exact=True).click()
     expect(sheet.get_by_label("Account password",exact=True)).to_have_attribute("type","text")
     sheet.get_by_label("Fresh authenticator code",exact=True).fill("001234")
+    sheet.get_by_role("button",name="Hide Account password",exact=True).click()
     capture(page,"integration-connect",width)
     sheet.get_by_role("button",name="Save connection securely",exact=True).click()
     expect(sheet.get_by_role("button",name="Verify access",exact=True)).to_be_visible(timeout=30000)
