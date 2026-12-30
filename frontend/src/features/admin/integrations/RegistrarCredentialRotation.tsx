@@ -1,6 +1,7 @@
 "use client";
 import {useRef,useState,type FormEvent} from "react";
 import {SensitiveActionDialog,type StepUpCredentials} from "@/components/design-system/SensitiveActionDialog";
+import {CredentialInput} from "@/components/design-system/CredentialFields";
 import {api} from "@/lib/api/client";
 import type {DraftConnection} from "./connection-readback";
 
@@ -25,7 +26,7 @@ export function RegistrarCredentialRotation({connection,onSaved}:{connection:Dra
  return <div className="mt-3 space-y-2">
   {!open?<button type="button" className="min-h-11 rounded-lg border border-console-line bg-white px-3 text-xs font-medium" onClick={()=>{setOpen(true);setNotice("");}}>Replace API credentials</button>:<form ref={form} onSubmit={prepare} autoComplete="off" className="space-y-3 rounded-lg border border-console-line bg-white p-3">
    <p className="text-xs text-console-muted">Replace the saved key. Previous credentials will no longer be used.</p>
-   {fields.map(key=><label key={key} className="block text-xs">{key==="api_key"?"New API key":key==="registry_password"?"New registry password":"New API secret"}<input name={key} type="password" autoComplete="new-password" required minLength={key==="registry_password"?6:12} maxLength={4096} className="mt-1 min-h-11 w-full rounded-lg border border-console-line px-3"/></label>)}
+   {fields.map(key=><CredentialInput key={key} label={key==="api_key"?"New API key":key==="registry_password"?"New registry password":"New API secret"} name={key} autoComplete="new-password" required minLength={key==="registry_password"?6:12} maxLength={4096}/>)}
    <div className="flex gap-2"><button type="button" onClick={close} disabled={busy} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">Cancel</button><button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-console-primary px-3 text-xs font-medium text-white">Replace credentials</button></div>
    {error?<p role="alert" className="text-xs text-rose-700">{error}</p>:null}
   </form>}

@@ -13,17 +13,20 @@ for(const x of ["INT-01","INT-02","backend secret storage","source-tested","vers
 const store=read("IntegrationStore.tsx"),sheet=read("ProviderSideSheet.tsx"),
   form=read("SecureConnectionSetup.tsx"),requirement=read("ProviderRequirements.tsx");
 assert.ok(store.includes("Connect and manage your hosting")&&
- store.includes("3. Confirm access"));
-assert.ok(sheet.includes("Connect {item.name}")&&
- sheet.includes("Saving a connection does not change"));
+ !store.includes("How integrations connect"));
+assert.ok(sheet.includes("Add connection")&&
+ sheet.includes("Provider information")&&sheet.includes("showSetup?"));
 assert.ok(requirement.includes("What you need</h3>")&&
  requirement.includes("Available services and restrictions</h3>"));
 assert.ok(form.includes('cloudflareHelp')&&
  form.includes('Zone Read and DNS Read')&&
  form.includes('Cloudflare → Select your domain → Overview → API → Zone ID.')&&
  form.includes('["cloudflare-dns","spaceship","dynadot"].includes(item.slug)?"live":"test"')&&
- form.includes('name={"sec_"+key} type="password"')&&
+ form.includes('<CredentialInput key={key} label={labelFor(key)} name={"sec_"+key}')&&
  form.includes('name="totp_code"')&&
  form.includes('api.post<SavedDraft>("/providers/connections/",payload)'));
-assert.ok(!/localStorage|sessionStorage|NEXT_PUBLIC_/.test(form));
+const credentials=fs.readFileSync(path.resolve(root,"../../../components/design-system/CredentialFields.tsx"),"utf8");
+assert.ok(credentials.includes('type={visible?"text":"password"}')&&credentials.includes('form?.addEventListener("reset",hide)')&&credentials.includes('spellCheck={false}')&&credentials.includes('pattern="[0-9]{6}"')&&credentials.includes('[0,3].map')&&credentials.includes('autoComplete="one-time-code"'));
+assert.ok(!/localStorage|sessionStorage|NEXT_PUBLIC_/.test(form+credentials));
+assert.ok(read("SavedConnectionActions.tsx").includes('if(connection.verification_status!=="verified")return verification')&&read("SavedConnectionActions.tsx").includes('title="Recheck provider access"'));
 console.log("PASS: all 27 provider summaries are clear, real Cloudflare IDs are explained, and existing credential protections remain intact.");
