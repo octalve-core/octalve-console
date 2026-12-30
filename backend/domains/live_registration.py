@@ -78,21 +78,30 @@ def cost_snapshot(price,domain,years=1):
         or Decimal(proof["registration_cost"])>Decimal(cost["registration_cost"])
         or Decimal(proof["registration_cost"])*Decimal(cost["ngn_per_unit"])>price.register_price):
         raise RegistrationRefused("Availability or supplier price changed.")
-    if row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<Decimal(proof["registration_cost"]):
-        raise RegistrationRefused("Supplier balance insufficient.")
     if years != 1:
-        if row.adapter_key!="cloudflare-registrar-live" or years not in adapter.supported_registration_terms(price.tld[1:],live=True):
+        if row.adapter_key == "namecheap":
+            # An explicitly published, exact supplier duration is mandatory.
+            term = str(years)
+            if (term not in proof.get("registration_term_costs", {}) or
+                    term not in cost.get("registration_term_costs", {}) or
+                    Decimal(proof["registration_term_costs"][term]) > Decimal(cost["registration_term_costs"][term])):
+                raise RegistrationRefused("Supplier term cost changed or is not published.")
+        elif row.adapter_key!="cloudflare-registrar-live" or years not in adapter.supported_registration_terms(price.tld[1:],live=True):
             raise RegistrationRefused("Supplier does not support this term.")
         if Decimal(proof["renewal_cost"])>Decimal(cost["renewal_cost"]):
             raise RegistrationRefused("Supplier renewal price changed.")
         if supplier_total(proof,years)*Decimal(cost["ngn_per_unit"])>retail_for(price,"register",years):
             raise RegistrationRefused("Supplier price changed.")
+    if row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier_total(proof,years):
+        raise RegistrationRefused("Supplier balance insufficient.")
     return route,cost,proof,row
 
 def valid_years(years):
     return type(years) is int and years in (1,2,3,5,10)
 
 def supplier_total(proof,years):
+    if years>1 and str(years) in proof.get("registration_term_costs", {}):
+        return Decimal(proof["registration_term_costs"][str(years)])
     return Decimal(proof["registration_cost"])+(Decimal(proof["renewal_cost"])*(years-1) if years>1 else Decimal(0))
 
 def retail_for(price,operation,years):
@@ -137,12 +146,17 @@ def quote(user,name,operation="register",years=1,nameservers=None):
         raise RegistrationRefused("Domain already has a claim.")
     price=TLDPricing.objects.get(tld="."+name.rsplit(".",1)[1],status="active")
     if operation=="transfer":
+        if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec:
+            raise RegistrationRefused()
         route=price.metadata.get("published_registrar");cost=price.metadata.get("published_registrar_cost_v1")
         row,_,adapter=connector(route)
-        if row.adapter_key!="resellerclub" or route.get("revision")!=cost.get("revision"):
+        if row.adapter_key not in ("resellerclub","namecheap") or route.get("revision")!=cost.get("revision"):
             raise RegistrationRefused()
         proof=adapter.standard_transfer(name)
         supplier=Decimal(proof["transfer_cost"])
+        if (proof.get("name")!=name or proof.get("registrable") is not True or
+                (row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier)):
+            raise RegistrationRefused()
         if proof["currency"]!=cost["currency"] or supplier<=0 or supplier>Decimal(cost["transfer_cost"]) or supplier*Decimal(cost["ngn_per_unit"])>price.transfer_price:
             raise RegistrationRefused()
         retail=price.transfer_price
@@ -194,9 +208,14 @@ def accept(user,token,contact,auth_code=None):
     row,_=load(grant["route"])
     require_domain(name,row.adapter_key)
     if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec: raise RegistrationRefused()
-    if operation=="transfer" and row.adapter_key!="resellerclub": raise RegistrationRefused()
-    if grant["years"]!=1 and row.adapter_key!="cloudflare-registrar-live": raise RegistrationRefused()
-    if row.adapter_key=="namecheap": validate_namecheap_contact(contact)
+    if operation=="transfer" and row.adapter_key not in ("resellerclub","namecheap"): raise RegistrationRefused()
+    if grant["years"]!=1 and row.adapter_key not in ("cloudflare-registrar-live","namecheap"): raise RegistrationRefused()
+    if row.adapter_key=="namecheap":
+        validate_namecheap_contact(contact)
+        if operation=="transfer":
+            from providers.namecheap_live import transfer_code,TRANSFER_TLDS
+            if name.rsplit(".",1)[1] not in TRANSFER_TLDS: raise RegistrationRefused()
+            transfer_code(auth_code)
     if row.adapter_key in ("resellerclub","namecheap") and not policy(row):
         raise RegistrationRefused("Registrar authority unavailable.")
     if "nameservers" in grant:selected_nameservers(row,grant["nameservers"])
@@ -239,7 +258,7 @@ def authority(domain,*,lock=False):
         or not item or item.pk!=grant["item"] or item.order_id!=grant["order"] or item.item_type!="domain"
         or domain.registration_type!=grant.get("operation","register") or item.domain_name!=domain.domain_name or domain.domain_name!=grant["domain"] or domain.client_id!=grant["owner"]
         or item.order.client_id!=domain.client_id or not valid_years(grant["years"]) or item.months!=12*grant["years"] or item.quantity!=1 or str(item.subtotal)!=grant["retail"]
-        or grant.get("currency")!="NGN" or item.order.currency!="NGN" or (grant["years"]!=1 and (domain.registrar!="cloudflare-registrar-live" or domain.registration_type!="register"))
+        or grant.get("currency")!="NGN" or item.order.currency!="NGN" or (grant["years"]!=1 and (domain.registrar not in ("cloudflare-registrar-live","namecheap") or domain.registration_type!="register"))
         or {"domain_id":domain.pk,"item":item.pk} not in claims_for(item.order)):
         raise RegistrationRefused("Registration authority changed.")
     invoices=Invoice.objects.filter(order_id=item.order_id,client_id=domain.client_id)

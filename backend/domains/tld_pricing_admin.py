@@ -305,11 +305,13 @@ def publish_tld_price_card(request):
             # explicitly supported live registration terms above current cost.
             supported = quote.get("registration_terms", [])
             term_prices = {}
+            term_costs = quote.get("registration_term_costs", {})
             if changes is not None and isinstance(supported,list):
                 for term in TERMS[1:]:
                     value = changes["registration"].get(term)
                     if int(term) in supported and value is not None:
-                        floor = (Decimal(quote["registration_cost"]) + (int(term)-1)*Decimal(quote["renewal_cost"])) * fx
+                        floor = (Decimal(term_costs[term]) if term in term_costs else
+                                 Decimal(quote["registration_cost"]) + (int(term)-1)*Decimal(quote["renewal_cost"])) * fx
                         if Decimal(value)>=floor:
                             term_prices[term]=value
             metadata["published_registration_terms_v1"] = {"revision":draft["revision"],"prices":term_prices}
@@ -318,7 +320,8 @@ def publish_tld_price_card(request):
                 "revision": draft["revision"],
             }
             metadata["published_registrar_cost_v1"]={"revision":draft["revision"],"currency":quote["currency"],
-                "registration_cost":quote["registration_cost"],"renewal_cost":quote["renewal_cost"],"ngn_per_unit":str(fx)}
+                "registration_cost":quote["registration_cost"],"renewal_cost":quote["renewal_cost"],"ngn_per_unit":str(fx),
+                **({"registration_term_costs":{term:term_costs[term] for term in term_prices if term in term_costs}} if term_costs else {})}
             if "transfer_cost" in quote and (changes is None or "transfer" in retail):
                 transfer=retail["transfer"] if "transfer" in retail else _money(draft.get("transfer_price"))
                 if transfer<Decimal(quote["transfer_cost"])*fx:

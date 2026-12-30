@@ -285,3 +285,14 @@ class CommercialSchedulerTests(TestCase):
         row.value=json.dumps(state)
         row.save(update_fields=["value"])
         self.assertIsNone(claim("usage"))
+
+    def test_listener_must_target_application_database(self):
+        from scripts.commercial_worker import listener_dsn
+        database={"HOST":"ep-worker-pooler.example.neon.tech","NAME":"neondb","PORT":"5432"}
+        valid="host=ep-worker.example.neon.tech dbname=neondb sslmode=require"
+        self.assertIsNone(listener_dsn(None,database))
+        self.assertEqual(listener_dsn(valid,database),valid)
+        for dsn in (valid.replace("neondb","other"),valid.replace("require","prefer"),
+                    valid.replace("ep-worker.","ep-worker-pooler.")):
+            with self.assertRaises(SystemExit):
+                listener_dsn(dsn,database)

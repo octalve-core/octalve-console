@@ -188,7 +188,7 @@ def verify_registrar_access(adapter, public, secret, environment, *, session_fac
         session.close()
 
 
-def _namecheap_price_table(root, tld):
+def _namecheap_price_table(root, tld, *, include_terms=False):
     """Parse only the requested product's exact one-year prices.
 
     Longer duration prices are not interpreted as totals without a qualified
@@ -204,7 +204,7 @@ def _namecheap_price_table(root, tld):
     if result is None:
         raise ProviderReadbackFailed()
     operations = {"REGISTER": "registration", "RENEW": "renewal", "TRANSFER": "transfer"}
-    prices, currencies = {}, set()
+    prices, currencies, duration_prices = {}, set(), {}
     for product_type in result.findall(ns + "ProductType"):
         if product_type.get("Name") != "DOMAIN":
             continue
@@ -216,7 +216,16 @@ def _namecheap_price_table(root, tld):
                 if product.get("Name", "").lower() != tld.lstrip("."):
                     continue
                 for price in product.findall(ns + "Price"):
-                    if price.get("Duration") != "1" or price.get("DurationType") != "YEAR":
+                    term = price.get("Duration")
+                    if price.get("DurationType") != "YEAR":
+                        continue
+                    if term != "1":
+                        if include_terms and op == "registration" and term in ("2", "3", "5", "10"):
+                            currency = price.get("Currency", "")
+                            amount = _amount(price.get("Price"))
+                            if term in duration_prices or not re.fullmatch(r"[A-Z]{3}", currency) or amount <= 0:
+                                raise ProviderReadbackFailed()
+                            duration_prices[term] = (currency, amount)
                         continue
                     currency = price.get("Currency", "")
                     amount = _amount(price.get("Price"))
@@ -226,11 +235,21 @@ def _namecheap_price_table(root, tld):
                     currencies.add(currency)
     if not {"registration", "renewal"} <= prices.keys() or len(currencies) != 1:
         raise ProviderReadbackFailed()
-    return {"currency": currencies.pop(), **{op + "_cost": amount for op, amount in prices.items()}}
+    currency = currencies.pop()
+    output = {"currency": currency, **{op + "_cost": amount for op, amount in prices.items()}}
+    if include_terms:
+        # A price per year and a term total are not interchangeable: reserve
+        # the conservative upper bound rather than underfund the supplier call.
+        output["registration_term_costs"] = {
+            term: str(max(amount * int(term), Decimal(prices["registration"]) +
+                          Decimal(prices["renewal"]) * (int(term)-1)))
+            for term, (unit, amount) in duration_prices.items() if unit == currency
+        }
+    return output
 
 
 @sensitive_variables("secret", "session", "response", "params")
-def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None):
+def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None, include_terms=False):
     """Fixed live origin, standard extensions only, no domain mutation."""
     if tld is not None and (not isinstance(tld,str) or len(tld)>50 or not re.fullmatch(r"\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?){0,2}",tld)):
         raise ProviderReadbackFailed()
@@ -251,7 +270,7 @@ def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None)
                          allow_redirects=False, stream=True) as response:
             root = _xml(response, 4 * 1024 * 1024 if tld is None else MAX_BYTES)
             if tld is not None:
-                return _namecheap_price_table(root, tld)
+                return _namecheap_price_table(root, tld, include_terms=include_terms)
             # Native inventory is intentionally draft-only: a price does not
             # establish registry eligibility, availability, or execution capability.
             ns = "{http://api.namecheap.com/xml.response}" if root.tag.startswith("{") else ""
@@ -265,7 +284,7 @@ def namecheap_price_inventory(public, secret, tld=None, *, session_factory=None)
             result = {}
             for name in sorted(names):
                 try:
-                    result[name] = _namecheap_price_table(root, name)
+                    result[name] = _namecheap_price_table(root, name, include_terms=include_terms)
                 except ProviderReadbackFailed:
                     continue
             if not result:

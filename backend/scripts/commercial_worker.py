@@ -1,4 +1,5 @@
 """Linux event-driven dispatcher. No provider credentials or payloads in signals."""
+import argparse
 import os
 import subprocess
 import sys
@@ -14,6 +15,8 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE","octalve_backend.settings")
 import django
 django.setup()
 from services.commercial_scheduler import CHANNEL,INTERVALS,enabled
+from django.db import connection, DatabaseError
+from psycopg.conninfo import conninfo_to_dict
 
 def run(lane):
     try:
@@ -23,12 +26,55 @@ def run(lane):
         print("Commercial worker interrupted: "+lane,flush=True)
         return False
 
-def main():
+def listener_dsn(raw, database):
+    """A missing listener means polling, not disabled commercial work."""
+    if not raw:
+        return None
+    try:
+        cfg=conninfo_to_dict(raw)
+        host=str(database.get("HOST") or "")
+        if host.endswith(".neon.tech"):
+            host=host.replace("-pooler.",".",1)
+        if (not host or cfg.get("host")!=host or cfg.get("dbname")!=database.get("NAME")
+                or str(cfg.get("port","5432"))!=str(database.get("PORT") or "5432")
+                or cfg.get("hostaddr") or cfg.get("service")
+                or "-pooler." in cfg.get("host","")):
+            raise ValueError()
+        # For remote listeners, reject unencrypted fallbacks.
+        if host not in ("localhost","127.0.0.1","::1") and cfg.get("sslmode") not in ("require","verify-ca","verify-full"):
+            raise ValueError()
+        return raw
+    except (psycopg.Error,ValueError,TypeError):
+        raise SystemExit("Worker listener does not match the direct application database or TLS policy.") from None
+
+
+def preflight():
     if not enabled():
         raise SystemExit("Commercial scheduler is not configured for this runtime.")
-    dsn=os.environ.get("OCTALVE_WORKER_LISTEN_DSN")
-    if not dsn:
-        raise SystemExit("OCTALVE_WORKER_LISTEN_DSN must point to the direct PostgreSQL database.")
+    if connection.vendor!="postgresql":
+        raise SystemExit("Commercial scheduler requires PostgreSQL.")
+    dsn=listener_dsn(os.environ.get("OCTALVE_WORKER_LISTEN_DSN"),connection.settings_dict)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_database()")
+            if cursor.fetchone()[0]!=connection.settings_dict["NAME"]:
+                raise SystemExit("Worker application database identity mismatch.")
+    except DatabaseError:
+        raise SystemExit("Worker application database unavailable.") from None
+    finally:
+        connection.close()
+    return dsn
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--preflight",action="store_true")
+    options=parser.parse_args()
+    dsn=preflight()
+    print("Commercial worker: "+("notification listener with recovery polling" if dsn else "recovery polling"),flush=True)
+    if options.preflight:
+        print("Commercial worker preflight passed; no supplier or payment calls performed.",flush=True)
+        return
     due={lane:time.monotonic()+5*i for i,lane in enumerate(INTERVALS)}
     pending={}
     listener=None
@@ -48,7 +94,7 @@ def main():
                     due[lane]=now+INTERVALS[lane]
                     pending[lane]=pool.submit(run,lane)
             try:
-                if listener is None and now>=reconnect:
+                if dsn and listener is None and now>=reconnect:
                     listener=psycopg.connect(dsn,autocommit=True,connect_timeout=5)
                     listener.execute("LISTEN "+CHANNEL)
                 if listener is not None:

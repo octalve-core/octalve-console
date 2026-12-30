@@ -84,7 +84,7 @@ def configure(request,connection_id):
     if request.method=="GET":
         return Response({"available":ready(),"registration_enabled":bool(ready() and approved(row)),
             "supported_tlds":["."+t for t in (STANDARD_TLDS if row.adapter_key=="resellerclub" else NAMECHEAP_TLDS if row.adapter_key=="namecheap" else ("com","net"))],"manual_renewal":bool(row.adapter_key in ("resellerclub","namecheap") and ready() and approved(row)),"custom_nameservers":bool(row.adapter_key in ("resellerclub","namecheap") and ready() and approved(row)),
-            "contact_updates":False,"transfer_execution":bool(row.adapter_key=="resellerclub" and ready() and approved(row))},headers=headers)
+            "contact_updates":False,"transfer_execution":bool(row.adapter_key in ("resellerclub","namecheap") and ready() and approved(row))},headers=headers)
     data=request.data
     fields={"confirm_password","totp_code","registration","dedicated_account"}
     if row.adapter_key in ("resellerclub","namecheap"): fields.add("nameservers")

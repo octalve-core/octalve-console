@@ -104,7 +104,7 @@ def accept_cart(user,token,contact,checkout_id):
         if row.adapter_key=="namecheap":
             from providers.namecheap_live import validate_contact as validate_namecheap_contact
             validate_namecheap_contact(contact)
-        if g["years"]!=1 and row.adapter_key!="cloudflare-registrar-live":raise RegistrationRefused()
+        if g["years"]!=1 and row.adapter_key not in ("cloudflare-registrar-live","namecheap"):raise RegistrationRefused()
         if p.is_premium or p.local_presence_required or p.requires_id_protection or p.requires_dnssec: raise RegistrationRefused()
         if "nameservers" in g:selected_nameservers(row,g["nameservers"])
         rows.append((g,p,row))

@@ -9,6 +9,7 @@ User=octalve
 Group=octalve
 WorkingDirectory=/srv/octalve/backend
 EnvironmentFile=/etc/octalve/backend.env
+ExecStartPre=/srv/octalve/.venv/bin/python /srv/octalve/backend/scripts/commercial_worker.py --preflight
 ExecStart=/srv/octalve/.venv/bin/python /srv/octalve/backend/scripts/commercial_worker.py
 Restart=on-failure
 RestartSec=15
