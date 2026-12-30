@@ -7,6 +7,7 @@ import {DashboardShell} from "@/components/layout/DashboardShell";
 import {CommerceCheckoutFrame,CommercePanel,primary,secondary,VerifiedPaymentReceipt,CheckoutPayment,CheckoutColumns,CheckoutSummary,CartItem,CartFeedback,PaymentGatewayChoices,CheckoutConsent} from "@/components/shared-commerce/CommerceUI";
 
 import type {CartLine,CartView,GatewayCode,GatewayOption} from "@/components/shared-commerce/types";
+import type {NameserverOptions} from "./NameserverChoice";
 import {LiveCartReview} from "./LiveCartReview";
 import {liveRegistrationReadiness} from "./LiveDomainRegistration";
 import {formatPlanAmount} from "../data/client-order-data";
@@ -44,7 +45,8 @@ async function request<T>(invoice?: number, body?: Record<string,unknown>) {
 export function CombinedCartCheckout({invoice}: {invoice?:number}) {
   const router=useRouter();
   const [liveItems,setLiveItems]=useState<CartSelection[]>();
-  const [liveTerms,setLiveTerms]=useState<Record<string,number[]>>({});
+  const [liveNameservers,setLiveNameservers]=useState<Record<string,NameserverOptions|undefined>>({});
+ const [liveTerms,setLiveTerms]=useState<Record<string,number[]>>({});
   const [draft,setDraft]=useState<AccountSnapshot>();
   const [purchase, setPurchase] = useState<Purchase>();
   const [error, setError] = useState("");
@@ -78,7 +80,7 @@ export function CombinedCartCheckout({invoice}: {invoice?:number}) {
       }] : []);
       if (!selections.length) throw Error("Add a product to your cart first.");
       if(domains.length===1&&services.length===0){if(active)router.replace("/client/order/checkout?product=domain&domain="+encodeURIComponent(domains[0]));return;}
-      if(domains.length){const readiness=await Promise.all(domains.map(liveRegistrationReadiness));if(!readiness.every(r=>r.available&&!r.invoice_public_id))throw Error("Review existing invoices or unavailable domains before continuing.");if(active){setLiveTerms(Object.fromEntries(domains.map((name,i)=>[name,readiness[i].registration_terms??[1]])));setLiveItems(selections);}return;}
+      if(domains.length){const readiness=await Promise.all(domains.map(liveRegistrationReadiness));if(!readiness.every(r=>r.available&&!r.invoice_public_id))throw Error("Review existing invoices or unavailable domains before continuing.");if(active){setLiveTerms(Object.fromEntries(domains.map((name,i)=>[name,readiness[i].registration_terms??[1]])));setLiveNameservers(Object.fromEntries(domains.map((name,i)=>[name,readiness[i].nameserver_options])));setLiveItems(selections);}return;}
       if(active)router.replace("/client/order/checkout?view=service-review");
     }
     void load().catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Checkout could not load."); });
@@ -153,7 +155,7 @@ export function CombinedCartCheckout({invoice}: {invoice?:number}) {
     finally { setBusy(false); inFlight.current = false; }
   }
 
-  if(liveItems)return <DashboardShell role="client" title="Checkout" description="Review your live order."><CommerceCheckoutFrame stage={1} title="Checkout" back={()=>router.push("/client/order/checkout?view=cart")} backLabel="Back to cart"><LiveCartReview items={liveItems} registrationTerms={liveTerms}/></CommerceCheckoutFrame></DashboardShell>;
+  if(liveItems)return <DashboardShell role="client" title="Checkout" description="Review your live order."><CommerceCheckoutFrame stage={1} title="Checkout" back={()=>router.push("/client/order/checkout?view=cart")} backLabel="Back to cart"><LiveCartReview items={liveItems} registrationTerms={liveTerms} nameserverOptions={liveNameservers}/></CommerceCheckoutFrame></DashboardShell>;
   const record=purchase;
   const options=(record?.gateway_options??[]).map(item=>({...item,enabled:item.enabled&&item.code==="paystack"}));
   const reconciliationRequired=purchase?.payment_attempt_state==="reconciliation_required"||purchase?.checkout_hold===true;

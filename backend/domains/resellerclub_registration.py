@@ -16,7 +16,7 @@ from orders.models import Order
 from providers.connection_models import IntegrationConnection
 from providers.registrar_live_policy import load,policy
 from .models import Domain,DomainNameserver
-from .live_registration import KEY,authority,RegistrationRefused,account_id
+from .live_registration import KEY,authority,RegistrationRefused,account_id,selected_nameservers
 
 def update(domain,entry,grant,invoice,row,secret,changes):
     with transaction.atomic():
@@ -79,7 +79,7 @@ def advance(domain,entry,grant,invoice,row,secret,adapter):
             or Decimal(fresh["transfer_cost" if transfer else "registration_cost"])>Decimal(grant["supplier_amount"])):
             return "held"
         entry=update(domain,entry,grant,invoice,row,secret,{"rc_stage":"registration_reserved","reserved_at":timezone.now().isoformat(),
-            "rc_nameservers":config["nameservers"]})
+            "rc_nameservers":selected_nameservers(row,grant["nameservers"]) if "nameservers" in grant else config["nameservers"]})
         if load(grant["route"])[1]==secret:
             if transfer:
                 from .transfer_secret import open_code
@@ -112,7 +112,7 @@ def advance(domain,entry,grant,invoice,row,secret,adapter):
         locked.is_active=locked.status=="active";locked.provider_domain_id=proof["order_id"]
         locked.epp_code=None;locked.epp_code_encrypted=None
         locked.metadata={**locked.metadata,KEY:{**entry,"state":"confirmed","rc_stage":"confirmed",
-            "registrant_verification":proof["registrant_verification"],"confirmed_at":timezone.now().isoformat()}}
+            "registrant_verification":proof["registrant_verification"],"delegation_verified":set(proof["nameservers"])==set(entry["rc_nameservers"]),"confirmed_at":timezone.now().isoformat()}}
         locked.save()
         if proof["nameservers"]:
             DomainNameserver.objects.filter(domain=locked).delete()

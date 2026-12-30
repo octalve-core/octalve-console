@@ -82,7 +82,7 @@ def cost_snapshot(price,domain,years=1):
             raise RegistrationRefused("Supplier renewal price changed.")
         if supplier_total(proof,years)*Decimal(cost["ngn_per_unit"])>retail_for(price,"register",years):
             raise RegistrationRefused("Supplier price changed.")
-    return route,cost,proof
+    return route,cost,proof,row
 
 def valid_years(years):
     return type(years) is int and years in (1,2,3,5,10)
@@ -103,7 +103,21 @@ def retail_for(price,operation,years):
         raise RegistrationRefused("This registration term is not published.")
     return Decimal(value)
 
-def quote(user,name,operation="register",years=1):
+def nameserver_options(row):
+    """Only advertise delegation choices that the approved supplier can execute."""
+    config=policy(row) if row.adapter_key=="resellerclub" else None
+    return {"custom":bool(config),"default":config["nameservers"] if config else []}
+
+def selected_nameservers(row,requested=None):
+    from providers.resellerclub_live import nameservers
+    options=nameserver_options(row)
+    if requested is None:
+        return options["default"] if options["custom"] else None
+    if not options["custom"]:
+        raise RegistrationRefused("Custom nameservers are not supported by this registrar.")
+    return nameservers(requested)
+
+def quote(user,name,operation="register",years=1,nameservers=None):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at:
         raise RegistrationRefused("Verified customer and live checkout required.")
     if not valid_years(years) or (operation=="transfer" and years!=1):
@@ -129,11 +143,13 @@ def quote(user,name,operation="register",years=1):
         retail=price.transfer_price
     elif operation=="register":
         retail=retail_for(price,operation,years)
-        route,cost,proof=cost_snapshot(price,name,years)
+        route,cost,proof,row=cost_snapshot(price,name,years)
     else: raise RegistrationRefused()
+    delegation=selected_nameservers(row,nameservers)
     grant={"owner":user.pk,"domain":name,"route":route,"cost":cost,"retail":str(retail),"operation":operation,
         "supplier_amount":proof["transfer_cost"] if operation=="transfer" else str(supplier_total(proof,years)),"currency":"NGN","years":years}
-    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years}
+    if delegation is not None:grant["nameservers"]=delegation
+    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years,"nameservers":delegation}
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -153,7 +169,7 @@ def validate_contact(user,data):
 def accept(user,token,contact,auth_code=None):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at:
         raise RegistrationRefused("Verified customer and live checkout required.")
-    if not isinstance(token,str) or len(token)>4096:
+    if not isinstance(token,str) or len(token)>16384:
         raise RegistrationRefused("Invalid quote.")
     grant=signing.loads(token,salt=SALT,max_age=300)
     name=require_domain(grant["domain"])
@@ -177,6 +193,7 @@ def accept(user,token,contact,auth_code=None):
     if grant["years"]!=1 and row.adapter_key!="cloudflare-registrar-live": raise RegistrationRefused()
     if row.adapter_key=="resellerclub" and not policy(row):
         raise RegistrationRefused("Registrar authority unavailable.")
+    if "nameservers" in grant:selected_nameservers(row,grant["nameservers"])
     prior=Domain.objects.select_for_update().filter(domain_name__iexact=name).first()
     if prior:
         if prior.client_id==user.pk and prior.status=="pending" and prior.order_item_id:
@@ -447,8 +464,9 @@ def checkout_readiness(user,name):
         available=published_checkout_ready(name, price)
         from .tld_pricing_admin import published_registration_terms
         terms=published_registration_terms(price) if available else {}
-        return {"available":available,**({"registration_terms":[1,*sorted(int(k) for k in terms)]} if terms else {})}
-    except (DatabaseError, KeyError, TypeError, ValueError):
+        options=nameserver_options(load(price.metadata["published_registrar"])[0]) if available else {"custom":False,"default":[]}
+        return {"available":available,"nameserver_options":options,**({"registration_terms":[1,*sorted(int(k) for k in terms)]} if terms else {})}
+    except (DatabaseError, KeyError, TypeError, ValueError, ResellerClubUnavailable, CloudflareINT01Denied, VaultUnavailable, IntegrationConnection.DoesNotExist, IntegrationCredentialVersion.DoesNotExist):
         return {"available":False}
 
 @api_view(["GET","POST"])
@@ -459,8 +477,8 @@ def registration_checkout(request):
         return Response(checkout_readiness(request.user,request.query_params.get("domain","")),headers=HEADERS)
     data=request.data
     try:
-        if isinstance(data,dict) and set(data) in ({"domain"},{"domain","operation"},{"domain","years"},{"domain","operation","years"}):
-            return Response(quote(request.user,data["domain"],data.get("operation","register"),data.get("years",1)),headers=HEADERS)
+        if isinstance(data,dict) and "domain" in data and set(data)<={"domain","operation","years","nameservers"}:
+            return Response(quote(request.user,data["domain"],data.get("operation","register"),data.get("years",1),data.get("nameservers")),headers=HEADERS)
         if isinstance(data,dict) and set(data) in ({"quote","contact","consent"},{"quote","contact","consent","auth_code"}) and data["consent"] is True:
             return Response(accept(request.user,data["quote"],data["contact"],data.get("auth_code")),status=201,headers=HEADERS)
         raise RegistrationRefused("Review the registration terms and registrant contact.")

@@ -114,13 +114,6 @@ export function ClientDomainManagementView({mode}: {mode:DomainManagementMode}){
     finally{setDnsSaving(false);}
   }
   const prefix=`/client/domains/${encodeURIComponent(id)}`;
-  const dns:CloudRecord[]=liveDns?.state==="connected"?liveDns.records.map(rec=>({
-    id:rec.id,title:rec.name,subtitle:rec.value,
-    reference:rec.type,amount:rec.ttl===1?"Auto":rec.ttl+"s",status:"active",
-    details:{Type:rec.type,Value:rec.value,TTL:rec.ttl===1?"Auto":rec.ttl+"s",
-      Proxy:rec.proxied===true?"Proxied":rec.proxied===false?"DNS only":"Not applicable"},
-    category:rec.proxied===true?"Proxied":rec.proxied===false?"DNS only":"Not applicable",
-  })):[];
   const nameservers:CloudRecord[]=liveDns?.state==="connected"?
     liveDns.nameservers!.map(ns=>({
       id:ns,title:ns,reference:"Domain nameserver",status:"active",
@@ -206,7 +199,7 @@ export function ClientDomainManagementView({mode}: {mode:DomainManagementMode}){
               <h3 className="text-base font-medium text-console-ink">Live DNS records</h3>
               <p className="mt-2 text-sm leading-6 text-console-muted">
                 DNS details are retrieved directly from your approved provider. This page is
-                read-only by default. Changes require separate write authorization; nameserver changes remain disabled.
+                read-only until write access is approved.
               </p>
               {dnsError?<p role="alert" className="mt-3 text-sm text-rose-700">
                 Live DNS access could not be verified. No stored records are shown as current.
@@ -260,24 +253,13 @@ export function ClientDomainManagementView({mode}: {mode:DomainManagementMode}){
                 </button>}
               </div>:null}
             </Panel>
-            {domain&&liveDns?.state==="connected"&&!dnsError&&<DNSWriteControls key={id} domainId={id} domainName={domain.name} live={liveDns}/>}
-            {liveDns?.state==="connected"&&!dnsError?<CloudRecordDirectory
-              label="Live DNS records" records={dns}
-              emptyMessage="No DNS records found."
-              columns={[
-                {key:"name",label:"Host",render:r=><span className="break-all font-medium">{r.title}</span>},
-                {key:"type",label:"Type",render:r=>r.reference||"—"},
-                {key:"value",label:"Value",render:r=><span className="break-all">{r.subtitle||"—"}</span>},
-                {key:"ttl",label:"TTL",render:r=>r.amount||"—"},
-                {key:"proxy",label:"Proxy",render:r=>r.category||"Not applicable"}
-              ]}/>:null}
+            {domain&&liveDns?.state==="connected"&&!dnsError&&<DNSWriteControls key={id} domainId={id} domainName={domain.name} live={liveDns} onRefresh={async()=>{const result=validateLiveDns(await clientApi.domainDnsLive(id),domain.name);if(!result)throw Error("DNS readback unavailable");setLiveDns(result);setDnsError(false);}}/>}
           </div>:null}
           {mode==="nameservers"?<div className="space-y-4">
             <Panel><h3 className="text-base font-medium text-console-ink">Nameservers</h3>
               <p className="mt-2 text-sm text-console-muted">
                 Nameservers for your connected domain.
-                Public registrar delegation has not been independently confirmed.
-                Nameserver changes remain disabled.
+                These are the DNS provider’s nameservers, not a registrar delegation confirmation. Manage registrar delegation in the section above when supported.
               </p>
               {dnsError?<p role="alert" className="mt-3 text-sm text-rose-700">
                 Current Nameservers could not be verified.</p>:null}

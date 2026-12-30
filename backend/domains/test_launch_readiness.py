@@ -160,6 +160,8 @@ class RegistrarLaunchTests(TestCase):
             "city":"Abuja","state":"FCT","country_code":"NG","postal_code":"900001"}
         gateway=PaymentGateway.objects.create(code="paystack",name="Live fixture",status="active",test_mode=False,config={"fixture":1})
         with patch("domains.live_registration.enabled",return_value=True),patch("domains.live_registration.resolve_live_key",return_value="fixture"),patch("domains.live_registration.connector",return_value=(row,"fixture",self.supplier)),patch("domains.live_registration.load",return_value=(row,"fixture")),patch("domains.live_registration.registrar_request") as vendor:
+            with self.assertRaises(live.RegistrationRefused):
+                live.quote(self.owner,"launch-test.com",nameservers=["dns1.example.net","dns2.example.net"])
             quoted=live.quote(self.owner,"launch-test.com")
             accepted=live.accept(self.owner,quoted["quote"],contact)
             self.assertEqual(live.accept(self.owner,quoted["quote"],contact),accepted)
@@ -376,16 +378,23 @@ class RegistrarLaunchTests(TestCase):
             for path in ("domains.live_registration.policy","domains.resellerclub_registration.policy"):
                 stack.enter_context(patch(path,return_value=config))
             stack.enter_context(self.settings(CLOUD_SETTLEMENT_COMMIT_ENABLED=True))
-            q=live.quote(self.owner,"rc-fixture.com")
+            from . import live_cart
+            from django.core import signing
+            custom=["dns1.example.net","dns2.example.net"]
+            self.assertEqual(live.selected_nameservers(row),config["nameservers"])
+            with self.assertRaises(live.ResellerClubUnavailable):live.selected_nameservers(row,["invalid"])
+            basket=live_cart.quote_cart(self.owner,[{"domain":"rc-bulk.com","years":1,"nameservers":custom}],[])
+            self.assertEqual(signing.loads(basket["quote"],salt=live_cart.CART_SALT)["domains"][0]["nameservers"],custom)
+            q=live.quote(self.owner,"rc-fixture.com",nameservers=custom)
             a=live.accept(self.owner,q["quote"],contact)
             d=Domain.objects.get(domain_name="rc-fixture.com")
             self.assertEqual(live.transition(d.pk),"held")
             self.supplier.register.assert_not_called()
             settle(Invoice.objects.get(pk=a["invoice_id"]),"12345")
             for _ in range(3): self.assertEqual(live.transition(d.pk),"processed")
-            self.supplier.register.assert_called_once()
+            self.supplier.register.assert_called_once_with(d.domain_name,"11","12",custom)
             now=timezone.now()
-            proof={"domain_name":d.domain_name,"order_id":"13","registered_at":now.isoformat(),"expires_at":(now+relativedelta(years=1)).isoformat(),"status":"Active","auto_renew":False,"premium":False,"registrant_email":self.owner.email,"registrant_verification":"verified","nameservers":config["nameservers"]}
+            proof={"domain_name":d.domain_name,"order_id":"13","registered_at":now.isoformat(),"expires_at":(now+relativedelta(years=1)).isoformat(),"status":"Active","auto_renew":False,"premium":False,"registrant_email":self.owner.email,"registrant_verification":"verified","nameservers":custom}
             self.supplier.domain_details.return_value=proof
             self.assertEqual(live.transition(d.pk),"processed")
             d.refresh_from_db();self.assertEqual(d.status,"active")
