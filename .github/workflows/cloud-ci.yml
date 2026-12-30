@@ -423,7 +423,8 @@ jobs:
           assert hashlib.sha256(reference.encode('utf-8')).hexdigest() == '516cd378502964020838c5d23b89caf172bd1cf135677172ee85e4795892a8cd'
           assert 'accounts.0003_auththrottlebucket' in transcript
           migrations = [line for line in transcript.splitlines() if line and not line.startswith(' ') and line != 'Planned operations:']
-          assert len(migrations) == 74, f'Expected baseline 66 plus eight identity migrations, got {len(migrations)}'
+          assert len(migrations) == 75, f'Expected baseline 66 plus eight identity migrations and Monnify choice, got {len(migrations)}'
+          assert 'payments.0003_monnify_gateway' in migrations
           from scripts.production_identity_preflight import TARGETS
           assert {name for name in migrations if name.endswith('_resource_identity')} == {f'{app}.{name}' for app,name in TARGETS}, 'Unexpected identity migration set'
           assert 'accounts.0004_privileged_webauthn' in migrations
