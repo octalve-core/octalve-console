@@ -203,10 +203,11 @@ def consume(event_id):
 
 def verify_late_payment(event,intent):
     """Preserve independent proof of late money without granting settlement."""
-    from .readback import REFERENCE
+    from .readback import REFERENCE,verify_late_gateway_payment
+    from .alternative_transport import EVENTS as COLLECTION_EVENTS,remote_id_valid
     from .domain_pilot_scope import is_pilot_invoice
-    if (not event.is_verified or event.is_processed or event.event_type!="charge.success"
-            or event.gateway.code!="paystack" or event.gateway.test_mode or event.gateway.status!="active"
+    if (not event.is_verified or event.is_processed or event.event_type!=COLLECTION_EVENTS.get(event.gateway.code)
+            or event.gateway.code not in COLLECTION_EVENTS or event.gateway.test_mode or event.gateway.status!="active"
             or event.gateway_id!=intent.gateway_id or is_pilot_invoice(intent.invoice)
             or not (intent.is_expired() or intent.status in ("expired","failed"))
             or intent.status=="completed" or not REFERENCE.fullmatch(intent.reference)
@@ -218,14 +219,28 @@ def verify_late_payment(event,intent):
     if event.payload.get("late_payment_review"):
         return "held"
     try:
-        remote=numeric_id(event.payload.get("remote_id"))
-        data=_read("transaction/verify/"+intent.reference,resolve_live_key(intent.gateway))
-        minor=data.get("amount") if isinstance(data,dict) else None
-        if (not isinstance(data,dict) or data.get("domain")!="live" or data.get("status")!="success"
-                or data.get("reference")!=intent.reference or numeric_id(data.get("id"))!=remote
-                or type(minor) is not int or not 0<minor<=999999999999
-                or data.get("currency")!=intent.currency or Decimal(minor)/100!=intent.amount):
+        remote=event.payload.get("remote_id")
+        if not remote_id_valid(event.gateway.code,remote):
             return "held"
+        remote=str(remote)
+        if event.gateway.code=="paystack":
+            data=_read("transaction/verify/"+intent.reference,resolve_live_key(intent.gateway))
+            minor=data.get("amount") if isinstance(data,dict) else None
+            if (not isinstance(data,dict) or data.get("domain")!="live" or data.get("status")!="success"
+                    or data.get("reference")!=intent.reference or numeric_id(data.get("id"))!=remote
+                    or type(minor) is not int or not 0<minor<=999999999999
+                    or data.get("currency")!=intent.currency or Decimal(minor)/100!=intent.amount):
+                return "held"
+        else:
+            payment=verify_late_gateway_payment(intent)
+            if (payment.gateway!=event.gateway.code or payment.reference!=intent.reference
+                    or payment.remote_id!=remote or payment.currency!=intent.currency
+                    or payment.amount!=intent.amount):
+                return "held"
+            amount=payment.amount*100
+            if not 0<amount<=999999999999 or amount!=amount.to_integral_value():
+                return "held"
+            minor=int(amount)
         with transaction.atomic():
             locked=PaymentIntent.objects.select_for_update().get(pk=intent.pk)
             gateway=PaymentGateway.objects.select_for_update().get(pk=event.gateway_id)
@@ -233,13 +248,15 @@ def verify_late_payment(event,intent):
             if (fresh.is_processed or fresh.payload!=event.payload or locked.reference!=intent.reference
                     or locked.amount!=intent.amount or locked.currency!=intent.currency
                     or locked.gateway_id!=gateway.pk or locked.metadata!=intent.metadata
+                    or locked.client_id!=intent.client_id or locked.invoice_id!=intent.invoice_id
+                    or gateway.code!=event.gateway.code or gateway.test_mode or gateway.status!="active"
                     or locked.status=="completed" or not (locked.is_expired() or locked.status in ("expired","failed"))
                     or gateway.config!=intent.gateway.config or not resolve_live_key(gateway)):
                 return "held"
             proof={"kind":"late_payment","case_id":remote,"state":"verified_review_required",
                    "amount_minor":minor,"currency":intent.currency}
             AuditLog.objects.create(actor=None,action="late_payment_verified",entity_type="PaymentIntent",
-                entity_id=str(locked.pk),entity_name="Paystack late payment exception",
+                entity_id=str(locked.pk),entity_name="Late payment exception",
                 details={**proof,"event_id":fresh.pk,"invoice_id":locked.invoice_id,"review_required":True})
             fresh.payload={**fresh.payload,"late_payment_review":True,"verified_case":proof}
             fresh.save(update_fields=["payload"])

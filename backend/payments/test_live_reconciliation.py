@@ -235,3 +235,39 @@ class LiveReconciliationTests(TestCase):
         signature=hmac.new(key.encode(),body,hashlib.sha512).hexdigest()
         self.assertTrue(verify_webhook_signature("monnify",key,{"monnify-signature":signature},body))
         self.assertFalse(verify_webhook_signature("monnify",key,{"monnify-signature":signature},body+b" "))
+
+    def test_alternative_late_payments_use_exact_readback_without_settling(self):
+        from audit.models import AuditLog
+        from .live_reconciliation import attempt
+        from .alternative_transport import EVENTS
+        for code,remote in (("flutterwave","12345"),("monnify","MNFY|fixture_123")):
+            with self.subTest(gateway=code):
+                gateway=self.intent.gateway
+                gateway.code=code
+                gateway.save(update_fields=["code"])
+                self.intent.expires_at=timezone.now()-timedelta(minutes=1)
+                self.intent.save(update_fields=["expires_at"])
+                self.event.event_type=EVENTS[code]
+                self.event.payload={**self.event.payload,"remote_id":remote}
+                self.event.save(update_fields=["event_type","payload"])
+                proof=ConfirmedGatewayPayment(code,self.intent.reference,"NGN",Decimal("100"),remote)
+                wrong=ConfirmedGatewayPayment(code,self.intent.reference,"NGN",Decimal("99"),remote)
+                with patch("payments.live_reconciliation.resolve_live_key",return_value="fixture"),patch("payments.financial_exceptions.resolve_live_key",return_value="fixture"),patch("payments.readback.verify_late_gateway_payment",return_value=wrong):
+                    self.assertEqual(attempt(self.event.pk),"held")
+                    self.event.refresh_from_db()
+                    self.assertNotIn("late_payment_review",self.event.payload)
+                with patch("payments.live_reconciliation.resolve_live_key",return_value="fixture"),patch("payments.financial_exceptions.resolve_live_key",return_value="fixture"),patch("payments.readback.verify_late_gateway_payment",return_value=proof) as read:
+                    self.assertEqual(attempt(self.event.pk),"held")
+                    self.assertEqual(attempt(self.event.pk),"held")
+                    read.assert_called_once()
+                self.event.refresh_from_db()
+                self.assertTrue(self.event.payload["late_payment_review"])
+                self.assertEqual(self.event.payload["verified_case"]["case_id"],remote)
+                self.assertEqual(self.event.payload["verified_case"]["amount_minor"],10000)
+                self.assertFalse(self.event.is_processed)
+                self.assertFalse(Transaction.objects.exists())
+                self.invoice.refresh_from_db()
+                self.assertEqual(self.invoice.status,"unpaid")
+                self.event.payload={k:v for k,v in self.event.payload.items() if k not in ("late_payment_review","verified_case")}
+                self.event.save(update_fields=["payload"])
+        self.assertEqual(AuditLog.objects.filter(action="late_payment_verified").count(),2)
