@@ -14,6 +14,7 @@ class PaymentGateway(models.Model):
     GATEWAY_CODES = [
         ('paystack', 'Paystack'),
         ('flutterwave', 'Flutterwave'),
+        ('monnify', 'Monnify'),
         ('bank_transfer', 'Bank Transfer'),
         ('wallet', 'Wallet Balance'),
         ('manual', 'Manual Payment'),
@@ -54,12 +55,13 @@ class PaymentGateway(models.Model):
     
     def get_secret_key(self):
         """Server-only gateway secret access; Paystack test vault must stay bound."""
-        if (self.code == "paystack" and isinstance(self.config, dict) and
+        if (self.code in ("paystack","flutterwave","monnify") and isinstance(self.config, dict) and
                 "provider_vault_connection_id" in self.config):
             # A verified draft is NOT permission to charge money. The only
             # allowed vault-backed gateway here is TEST, gated again by
             # payments.sandbox and independent checkout feature switches.
             if self.test_mode:
+                if self.code!="paystack":return None
                 from .vault_binding import resolve_paystack_test_key
                 return resolve_paystack_test_key(self)
             from .live_binding import resolve_live_key
@@ -82,6 +84,9 @@ class PaymentGateway(models.Model):
     
     def get_webhook_secret(self):
         """Decrypt and return webhook secret"""
+        if self.code in ("flutterwave","monnify") and isinstance(self.config,dict) and "provider_vault_connection_id" in self.config:
+            from .live_binding import resolve_webhook_key
+            return resolve_webhook_key(self)
         if not self.encrypted_webhook_secret:
             return None
         try:

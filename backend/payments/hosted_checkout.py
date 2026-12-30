@@ -19,11 +19,12 @@ from django.utils import timezone
 from billing.models import Invoice
 from payments.models import PaymentGateway, PaymentIntent, WebhookEvent
 from payments.sandbox import gateway_can_read, secret_matches_mode
+from .alternative_transport import ALTERNATIVES, AlternativeUnavailable, initialize_monnify
 from payments.domain_pilot_scope import CART, PILOT, is_pilot_invoice, pilot_gateway_allowed
 
 REFERENCE = re.compile(r"^OC[A-Z0-9]{30}$")
 ALLOWED_CHECKOUT = {"paystack": "checkout.paystack.com",
-                    "flutterwave": "checkout.flutterwave.com"}
+                    "flutterwave": "checkout.flutterwave.com", "monnify":"checkout.monnify.com"}
 
 
 class CheckoutRefused(ValueError):
@@ -68,6 +69,8 @@ def _checkout_url(value, gateway):
         valid_path = (re.fullmatch(r"/[A-Za-z0-9_-]{8,150}", parsed.path)
                       if gateway == "paystack" else re.fullmatch(
                           r"/v3/hosted/pay/[A-Za-z0-9_-]{8,150}", parsed.path))
+        if gateway=="monnify":
+            valid_path=bool(re.fullmatch(r"/pay/[A-Za-z0-9_-]{4,200}",parsed.path))
         if (parsed.scheme != "https" or parsed.hostname != ALLOWED_CHECKOUT[gateway]
                 or parsed.username or parsed.password or parsed.port not in (None, 443)
                 or parsed.fragment or parsed.query or not valid_path):
@@ -94,6 +97,9 @@ def _post_checkout(intent, *, poster=None):
     if intent.currency != "NGN":
         # Other currencies require independently audited subunit conventions.
         raise CheckoutRefused("Only audited NGN payment initialization is supported.")
+    if gateway.code=="monnify":
+        try:return _checkout_url(initialize_monnify(intent,callback),gateway.code)
+        except (AlternativeUnavailable,TypeError,KeyError):raise CheckoutRefused("Monnify checkout confirmation is uncertain.") from None
     if gateway.code == "paystack":
         kobo = intent.amount * 100
         if kobo != kobo.to_integral_value() or kobo <= 0:
@@ -245,12 +251,12 @@ def reserve_hosted_checkout(invoice_id, gateway_code, *, poster=None, allow_test
                 or invoice.amount_due != invoice.total or invoice.total <= 0
                 or invoice.total != invoice.order.total or invoice.currency != "NGN"):
             raise CheckoutRefused("Invoice is not eligible for hosted payment.")
-        if (invoice.order.metadata.get("live_domain_registration_v1") or invoice.order.metadata.get("registrar_renewal_v1")) and gateway_code!="paystack":
-            raise CheckoutRefused("Live registrar orders require Paystack.")
         gateway = PaymentGateway.objects.select_for_update().filter(code=gateway_code).first()
         if not gateway or not gateway_can_read(gateway, invoice):
             raise CheckoutRefused("Approved payment provider unavailable.")
-        live_binding = gateway.code=="paystack" and not gateway.test_mode and "provider_vault_connection_id" in gateway.config
+        live_binding = not gateway.test_mode and "provider_vault_connection_id" in gateway.config
+        if gateway.code in ALTERNATIVES and not gateway.test_mode and not live_binding and (getattr(settings,"CLOUD_LIVE_PAYSTACK_RECONCILIATION_ENABLED",False) or __import__("os").environ.get("VERCEL_ENV")=="production"):
+            raise CheckoutRefused("Verified live vault binding required.")
         if invoice.order.metadata.get("live_domain_registration_v1"):
             from domains.live_registration import enabled as registrar_enabled,KEY,SALT
             from domains.models import Domain
@@ -301,7 +307,7 @@ def reserve_hosted_checkout(invoice_id, gateway_code, *, poster=None, allow_test
             invoice=invoice, client_id=invoice.client_id, gateway=gateway,
             reference="OC" + secrets.token_hex(15).upper(),
             status="processing", amount=invoice.total, currency=invoice.currency,
-            expires_at=timezone.now() + timezone.timedelta(minutes=30),
+            expires_at=timezone.now() + timezone.timedelta(minutes=40 if gateway_code=="monnify" else 30),
             metadata={"checkout_state": "reserved", **({"payment_mode":"live","gateway_binding":gateway.config} if live_binding else {})},
         )
     # POST is external and may have succeeded even when a timeout occurs.

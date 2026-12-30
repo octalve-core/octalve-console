@@ -512,7 +512,7 @@ export const clientApi = {
     return api.get<{invoice_id:number;invoice_status:string;amount_due:string;currency:string}>(
       "/payments/verify/", {params:{invoice_id:invoiceId}});
   },
-  initializeHostedPayment(invoiceId:number,gateway:"paystack"|"flutterwave") {
+  initializeHostedPayment(invoiceId:number,gateway:"paystack"|"flutterwave"|"monnify") {
     return api.post<{checkout_url:string;invoice_id:number;status:string}>(
       "/payments/initialize/",{invoice_id:invoiceId,gateway});
   },

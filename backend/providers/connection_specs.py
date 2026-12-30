@@ -111,7 +111,7 @@ for key, name, fields, secrets, ports, guide in (
      "https://www.namecheap.com/support/api/intro/"),
     ("opensrs", "OpenSRS", {"reseller_username": "name"}, ("api_key",), (),
      "https://opensrs.com/integrations/"),
-    ("flutterwave", "Flutterwave", {}, ("secret_key",), (),
+    ("flutterwave", "Flutterwave", {}, ("secret_key","webhook_secret"), (),
      "https://developer.flutterwave.com/docs"),
     ("monnify", "Monnify", {"contract_code": "name"}, ("api_key", "api_secret"), (),
      "https://developers.monnify.com/"),
@@ -131,7 +131,7 @@ for key, name, fields, secrets, ports, guide in (
 ):
     SCHEMAS[key] = {"name": name, "fields": fields, "secrets": secrets, "ports": ports, "guide": guide}
 
-READBACK_ADAPTERS = frozenset({"nira", "spaceship", "dynadot", "namecheap", "opensrs", "digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "google-web-risk", "google-gemini", "google-pagespeed"})
+READBACK_ADAPTERS = frozenset({"nira", "spaceship", "dynadot", "namecheap", "opensrs", "digitalocean", "hetzner", "vultr", "directadmin", "cpanel-whm", "resellerclub", "cloudflare-dns", "cloudflare-registrar", "cloudflare-registrar-live", "brevo", "resend", "paystack", "flutterwave", "monnify", "google-web-risk", "google-gemini", "google-pagespeed"})
 
 
 def public_catalog():

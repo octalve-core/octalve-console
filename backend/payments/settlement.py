@@ -14,6 +14,7 @@ from django.utils import timezone
 from billing.models import Invoice
 from orders.models import Order
 from payments.models import PaymentIntent, Transaction, PaymentGateway, WebhookEvent
+from .alternative_transport import EVENTS as COLLECTION_EVENTS
 from payments.readback import PaymentReadbackRejected, verify_gateway_intent
 
 
@@ -24,12 +25,12 @@ class SettlementRefused(ValueError):
 def _signed_event(event_id,intent,remote_id):
     if event_id is None:
         return None
-    event=WebhookEvent.objects.select_for_update().filter(pk=event_id,is_verified=True,event_type="charge.success",gateway_id=intent.gateway_id).first()
+    event=WebhookEvent.objects.select_for_update().filter(pk=event_id,is_verified=True,event_type=COLLECTION_EVENTS.get(intent.gateway.code),gateway_id=intent.gateway_id).first()
     if (not event or not isinstance(event.payload,dict) or event.payload.get("mode")!="live"
             or event.payload.get("intent_id")!=intent.pk or event.payload.get("reference")!=intent.reference
             or event.payload.get("remote_id")!=remote_id or event.payload.get("binding")!=intent.gateway.config
             or intent.metadata.get("payment_mode")!="live" or intent.metadata.get("gateway_binding")!=intent.gateway.config
-            or intent.gateway.test_mode or intent.gateway.code!="paystack"):
+            or intent.gateway.test_mode or intent.gateway.code not in COLLECTION_EVENTS):
         raise SettlementRefused("Signed event does not match independent verification.")
     return event
 

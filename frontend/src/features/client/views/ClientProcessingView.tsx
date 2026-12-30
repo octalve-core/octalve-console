@@ -15,7 +15,7 @@ import {invoiceDownloadHref,invoiceHref} from "../components/commerce/invoice-li
 
 type InvoiceState={id:number;public_id?:string;public_reference?:string;order_reference?:string;client_reference?:string;subtotal:string;discount_total:string;tax_total:string;items?:{id:number;description:string;domain_name?:string;plan_id?:number|null;quantity:number;subtotal:string}[];checkout_context?:{kind:string;domain?:string};payment_attempt?:{state:string;gateway:string|null;test?:boolean};invoice_number?:string;status:string;currency:string;total:string;amount_due:string;payment_action_allowed?:boolean;order_number?:string;payment_details?:{reference:string;gateway:string;verified_at?:string;test:boolean}|null};
 const doneStates=["paid","void","cancelled","refunded"];
-const allowedHosts=new Set(["checkout.paystack.com","checkout.flutterwave.com"]);
+const allowedHosts=new Set(["checkout.paystack.com","checkout.flutterwave.com","checkout.monnify.com"]);
 
 export function ClientProcessingView(){
   const router=useRouter();
@@ -74,7 +74,7 @@ export function ClientProcessingView(){
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",focus);};
   },[invoiceId,reload]);
 
-  async function beginPayment(gateway:"paystack"|"flutterwave"){
+  async function beginPayment(gateway:"paystack"|"flutterwave"|"monnify"){
     if(!invoiceId||!invoice||invoice.status!=="unpaid"||!invoice.payment_action_allowed||!consent||payingRef.current||invoice.payment_attempt?.state==="reconciliation_required"||!options?.gateways.includes(gateway)||!!invoice.payment_attempt?.gateway&&invoice.payment_attempt.gateway!==gateway)return;
     payingRef.current=true;
     setPaying(true);setError("");
@@ -115,7 +115,7 @@ export function ClientProcessingView(){
         <p className="text-sm font-medium">Amount due: {money(invoice.amount_due)}</p>
         {invoice.status==="unpaid"&&<PaymentGatewayChoices options={choices} selected={selected} onChange={setGateway}/>}
         {reconciliation&&<p role="status" className="text-sm text-slate-600">Your original payment needs verification. No second payment will be created.</p>}
-        {offered&&!reconciliation&&<><CheckoutConsent checked={consent} onChange={setConsent} disabled={paying}/><button type="button" disabled={!consent||paying||(selected!=="paystack"&&selected!=="flutterwave")} className={primary+" w-full"} onClick={()=>{if(selected==="paystack"||selected==="flutterwave")void beginPayment(selected);}}>{paying?"Connecting…":"Pay now"}</button></>}
+        {offered&&!reconciliation&&<><CheckoutConsent checked={consent} onChange={setConsent} disabled={paying}/><button type="button" disabled={!consent||paying||(selected!=="paystack"&&selected!=="flutterwave"&&selected!=="monnify")} className={primary+" w-full"} onClick={()=>{if(selected==="paystack"||selected==="flutterwave"||selected==="monnify")void beginPayment(selected);}}>{paying?"Connecting…":"Pay now"}</button></>}
         {options?.google_pay_review_enabled&&invoiceId&&invoice?.status==="unpaid"&&invoice.payment_action_allowed&&!reconciliation?<GooglePayReviewButton invoiceId={invoice.id}/>:null}
         <button type="button" disabled={paying} className={secondary+" w-full"} onClick={()=>{if(invoiceId)void reload(invoiceId).catch(()=>setError("Invoice status could not be refreshed."));}}>Check payment status</button>
         <Link href={invoiceHref(invoice.public_id??invoice.id)} className={secondary+" w-full"}>View invoice</Link>

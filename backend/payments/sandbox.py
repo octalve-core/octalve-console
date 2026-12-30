@@ -28,7 +28,7 @@ def gateway_can_read(gateway, invoice=None):
     if is_pilot_invoice(invoice):
         return pilot_gateway_allowed(gateway, invoice)
     return bool(
-        gateway.code in ("paystack", "flutterwave")
+        gateway.code in ("paystack", "flutterwave", "monnify")
         and ((gateway.status == "active" and not gateway.test_mode)
              or sandbox_review_allowed(gateway))
     )
@@ -39,6 +39,8 @@ def secret_matches_mode(gateway, secret, invoice=None):
         return False
     is_test_secret = (secret.startswith("sk_test_") if gateway.code == "paystack"
                       else secret.startswith("FLWSECK_TEST"))
+    if gateway.code=="monnify":
+        return gateway.status=="active" and not gateway.test_mode
     if gateway.test_mode:
         return gateway_can_read(gateway, invoice) and is_test_secret
     return gateway.status == "active" and not is_test_secret

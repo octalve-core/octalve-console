@@ -90,7 +90,8 @@ jobs:
           from scripts.production_identity_preflight import TARGETS, original_digest, postflight
           assert connection.settings_dict["NAME"] == "octalve_auth_ci"
           executor = MigrationExecutor(connection)
-          baseline = [node for node in executor.loader.graph.leaf_nodes() if node not in TARGETS]
+          later = {('payments', '0003_monnify_gateway')}
+          baseline = [node for node in executor.loader.graph.leaf_nodes() if node not in TARGETS | later]
           for target in TARGETS:
               baseline.extend(executor.loader.disk_migrations[target].dependencies)
           baseline = list(set(baseline))
@@ -106,10 +107,11 @@ jobs:
               Invoice.objects.create(client_id=user.pk,order_id=order.pk,invoice_number=f"INV-2026-{index:05d}",total="12.00",amount_due="12.00",due_date=timezone.now()+timedelta(days=2))
           before=original_digest(connection)
           executor=MigrationExecutor(connection)
-          plan=executor.migration_plan(executor.loader.graph.leaf_nodes())
+          identity_targets=[node for node in executor.loader.graph.leaf_nodes() if node not in later] + list(TARGETS)
+          plan=executor.migration_plan(identity_targets)
           assert {(m.app_label,m.name) for m,reverse in plan if not reverse}==TARGETS
           assert not any(reverse for _,reverse in plan)
-          executor.migrate(executor.loader.graph.leaf_nodes(),plan=plan)
+          executor.migrate(identity_targets,plan=plan)
           assert original_digest(connection)==before
           postflight(connection)
           print("PASS: existing account, order and invoice records preserved; non-null unique identities populated")
@@ -124,8 +126,8 @@ jobs:
           with psycopg.connect(os.environ['DATABASE_URL']) as db:
               with db.cursor() as cur:
                   cur.execute('SELECT COUNT(*) FROM django_migrations')
-                  assert cur.fetchone()[0] == 74, 'Baseline 66 plus eight identity migrations required'
-                  cur.execute("SELECT COUNT(*) FROM django_migrations WHERE name NOT LIKE '%resource_identity' AND NOT ((app='catalog' AND name='0002_catalog_offers') OR (app='opanel_bridge' AND name='0001_initial') OR (app='notifications' AND name='0001_hosting_ready_outbox') OR (app='support' AND name='0002_routing_tags') OR (app='knowledge_base' AND name='0001_initial') OR (app='rewards' AND name='0001_initial') OR (app='providers' AND name='0002_integration_draft_vault') OR (app='providers' AND name='0003_provider_vault_authenticator') OR (app='providers' AND name='0004_provider_event_integrity') OR (app='settings_registry' AND name IN ('0002_console_policy_defaults','0003_mail_template_outbox','0004_seed_mail_templates','0005_tax_policy_revision')) OR (app='domains' AND name IN ('0002_dns_readonly_binding','0003_external_dns_claims')) OR (app='accounts' AND name IN ('0004_privileged_webauthn','0005_privileged_passkey_enrollment')))")
+                  assert cur.fetchone()[0] == 75, 'Baseline 66 plus eight identity migrations and Monnify choice required'
+                  cur.execute("SELECT COUNT(*) FROM django_migrations WHERE name NOT LIKE '%resource_identity' AND NOT ((app='payments' AND name='0003_monnify_gateway') OR (app='catalog' AND name='0002_catalog_offers') OR (app='opanel_bridge' AND name='0001_initial') OR (app='notifications' AND name='0001_hosting_ready_outbox') OR (app='support' AND name='0002_routing_tags') OR (app='knowledge_base' AND name='0001_initial') OR (app='rewards' AND name='0001_initial') OR (app='providers' AND name='0002_integration_draft_vault') OR (app='providers' AND name='0003_provider_vault_authenticator') OR (app='providers' AND name='0004_provider_event_integrity') OR (app='settings_registry' AND name IN ('0002_console_policy_defaults','0003_mail_template_outbox','0004_seed_mail_templates','0005_tax_policy_revision')) OR (app='domains' AND name IN ('0002_dns_readonly_binding','0003_external_dns_claims')) OR (app='accounts' AND name IN ('0004_privileged_webauthn','0005_privileged_passkey_enrollment')))")
                   assert cur.fetchone()[0] == 49, 'Historical SEC-01 ledger must remain exactly 49 migrations'
                   cur.execute("SELECT COUNT(*) FROM django_migrations WHERE app='token_blacklist'")
                   assert cur.fetchone()[0] == 12, 'Blacklist history must contain 12 migrations'
@@ -167,7 +169,7 @@ jobs:
           import psycopg
           from scripts import production_webauthn_preflight as guard
           with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
-              with patch.object(guard,"EXPECTED_DATABASE","octalve_auth_ci"), patch.object(guard,"EXPECTED_ROLE","octalve_ci"), patch.object(guard,"EXPECTED_AFTER",(74,120)):
+              with patch.object(guard,"EXPECTED_DATABASE","octalve_auth_ci"), patch.object(guard,"EXPECTED_ROLE","octalve_ci"), patch.object(guard,"EXPECTED_AFTER",(75,120)):
                   guard.verify_webauthn_postflight(db, require_empty=True)
           print("PASS: AUTH-02 independent postflight constraints, indexes, columns and empty tables")
           PY

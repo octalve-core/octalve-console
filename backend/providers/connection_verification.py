@@ -180,6 +180,10 @@ def verify_connection(request,connection_id):
             if row.environment!="live":
                 raise ProviderReadbackFailed()
             proof=verify_cloud_access(row.adapter_key,secrets["api_key" if row.adapter_key=="vultr" else "api_token"])
+        elif row.adapter_key in ("flutterwave","monnify"):
+            from payments.alternative_transport import verify_access,AlternativeUnavailable
+            try:proof=verify_access(row.adapter_key,secrets,row.environment)
+            except AlternativeUnavailable:raise ProviderReadbackFailed() from None
         elif row.adapter_key=="paystack":
             proof=paystack_readback(secrets["secret_key"],row.environment)
         else:

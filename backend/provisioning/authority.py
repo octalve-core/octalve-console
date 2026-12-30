@@ -20,7 +20,7 @@ class ProvisioningDecision:
 
 
 VERIFIED_SOURCES = frozenset({'signed_webhook_and_api_verification', 'provider_api_verified'})
-ELIGIBLE_GATEWAYS = frozenset({'paystack', 'flutterwave'})
+ELIGIBLE_GATEWAYS = frozenset({'paystack', 'flutterwave', 'monnify'})
 
 
 def evaluate_payment_to_provisioning(invoice, transaction):
