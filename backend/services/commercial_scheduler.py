@@ -89,7 +89,7 @@ def finish(lane,token,result,failed=False):
     if state.get("lease")!=token:
         return
     # Only aggregate counters; never save arbitrary supplier payloads.
-    metrics={k:v for k,v in result.items() if k in ("enabled","processed","staged","completed","held","accepted","quarantined",
+    metrics={k:v for k,v in result.items() if k in ("compute_completed","compute_held","enabled","processed","staged","completed","held","accepted","quarantined",
              "reconciled","issued","applied","reminders","suspended","restored","cancelled","terminated","recorded","expired","registrar_balance_checked","registrar_balance_unavailable","edge_checked","edge_unverified")
              and (type(v) is bool or type(v) is int and 0<=v<=10000)}
     state.update(lease="",lease_until="",completed_at=timezone.now().isoformat(),failed=bool(failed),metrics=metrics)
@@ -102,7 +102,12 @@ def run_lane(lane):
     elif lane=="staging":
         from provisioning.automatic_staging import run_due_staging as run_due
     elif lane=="provisioning":
-        from provisioning.automatic_dispatch import run_due_dispatch as run_due
+        from provisioning.automatic_dispatch import run_due_dispatch
+        from provisioning.compute import run_due as run_compute
+        result = run_due_dispatch(1)
+        compute = run_compute(1)
+        return {**result, **compute, "held": result.get("held", 0) + compute["compute_held"],
+                "completed": result.get("completed", 0) + compute["compute_completed"]}
     elif lane=="mail":
         from settings_registry.mail_runtime import run_due_mail as run_due
     elif lane=="renewals":

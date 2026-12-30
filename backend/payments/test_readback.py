@@ -163,3 +163,14 @@ class GatewayReadbackTests(SimpleTestCase):
         intent.gateway.get_secret_key = lambda: "sk_test_fixture_only_0123456789abcdef"
         with self.assertRaises(PaymentReadbackRejected):
             verify_gateway_intent(intent, getter=Mock())
+
+
+class CollectionFeeTests(SimpleTestCase):
+    def test_net_evidence_uses_gateway_units_and_rejects_ambiguous_data(self):
+        from payments.readback import collection_fee
+        gross = Decimal("15000.00")
+        for gateway, field, value in (("paystack", "fees", 32500), ("monnify", "settlementAmount", "14675.00"),
+                                      ("flutterwave", "amount_settled", Decimal("14675.0"))):
+            self.assertEqual(collection_fee(gateway, gross, {field: value}), Decimal("325.00"))
+            for invalid in (None, True, "-1", -1, "NaN", 99999999, "124.001"):
+                self.assertIsNone(collection_fee(gateway, gross, {field: invalid}))

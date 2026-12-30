@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 from uuid import UUID
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.conf import settings
 from django.core import signing
 from django.db import transaction,DatabaseError
@@ -54,6 +55,9 @@ def enabled():
 
 def connector(route):
     row,secret=load(route)
+    if row.adapter_key in ASYNC_REGISTRARS:
+        from providers.registrar_execution import adapter
+        return row,secret,adapter(row,secret)
     if row.adapter_key=="resellerclub":
         return row,secret,ResellerClub(row.public_settings["reseller_id"],secret,"live")
     if row.adapter_key=="namecheap":
@@ -61,6 +65,8 @@ def connector(route):
     return row,secret,CloudflareINT01(row.public_settings["account_id"],FixedCloudflareTransport(secret))
 
 def account_id(row):
+    if row.adapter_key in ASYNC_REGISTRARS:
+        return row.public_settings.get("reseller_username",str(row.pk))
     return row.public_settings[{"resellerclub":"reseller_id","namecheap":"api_username"}.get(row.adapter_key,"account_id")]
 
 def cost_snapshot(price,domain,years=1):
@@ -92,6 +98,8 @@ def cost_snapshot(price,domain,years=1):
             raise RegistrationRefused("Supplier renewal price changed.")
         if supplier_total(proof,years)*Decimal(cost["ngn_per_unit"])>retail_for(price,"register",years):
             raise RegistrationRefused("Supplier price changed.")
+    if row.adapter_key in ASYNC_REGISTRARS and not adapter.funded(proof["currency"],supplier_total(proof,years)):
+        raise RegistrationRefused("Supplier funding unavailable.")
     if row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier_total(proof,years):
         raise RegistrationRefused("Supplier balance insufficient.")
     return route,cost,proof,row
@@ -119,7 +127,7 @@ def retail_for(price,operation,years):
 
 def nameserver_options(row):
     """Only advertise delegation choices that the approved supplier can execute."""
-    config=policy(row) if row.adapter_key in ("resellerclub","namecheap") else None
+    config=policy(row) if row.adapter_key in ("resellerclub","namecheap",*ASYNC_REGISTRARS) else None
     return {"custom":bool(config),"default":config["nameservers"] if config else []}
 
 def selected_nameservers(row,requested=None):
@@ -150,10 +158,12 @@ def quote(user,name,operation="register",years=1,nameservers=None):
             raise RegistrationRefused()
         route=price.metadata.get("published_registrar");cost=price.metadata.get("published_registrar_cost_v1")
         row,_,adapter=connector(route)
-        if row.adapter_key not in ("resellerclub","namecheap") or route.get("revision")!=cost.get("revision"):
+        if row.adapter_key not in ("resellerclub","namecheap",*ASYNC_REGISTRARS) or route.get("revision")!=cost.get("revision"):
             raise RegistrationRefused()
         proof=adapter.standard_transfer(name)
         supplier=Decimal(proof["transfer_cost"])
+        if row.adapter_key in ASYNC_REGISTRARS and not adapter.funded(proof["currency"],supplier):
+            raise RegistrationRefused("Supplier funding unavailable.")
         if (proof.get("name")!=name or proof.get("registrable") is not True or
                 (row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier)):
             raise RegistrationRefused()
@@ -208,15 +218,18 @@ def accept(user,token,contact,auth_code=None):
     row,_=load(grant["route"])
     require_domain(name,row.adapter_key)
     if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec: raise RegistrationRefused()
-    if operation=="transfer" and row.adapter_key not in ("resellerclub","namecheap"): raise RegistrationRefused()
+    if operation=="transfer" and row.adapter_key not in ("resellerclub","namecheap",*ASYNC_REGISTRARS): raise RegistrationRefused()
     if grant["years"]!=1 and row.adapter_key not in ("cloudflare-registrar-live","namecheap"): raise RegistrationRefused()
+    if row.adapter_key in ASYNC_REGISTRARS:
+        from providers.registrar_execution import validate_request
+        validate_request(row.adapter_key,contact,auth_code if operation=="transfer" else None)
     if row.adapter_key=="namecheap":
         validate_namecheap_contact(contact)
         if operation=="transfer":
             from providers.namecheap_live import transfer_code,TRANSFER_TLDS
             if name.rsplit(".",1)[1] not in TRANSFER_TLDS: raise RegistrationRefused()
             transfer_code(auth_code)
-    if row.adapter_key in ("resellerclub","namecheap") and not policy(row):
+    if row.adapter_key in ("resellerclub","namecheap",*ASYNC_REGISTRARS) and not policy(row):
         raise RegistrationRefused("Registrar authority unavailable.")
     if "nameservers" in grant:selected_nameservers(row,grant["nameservers"])
     prior=Domain.objects.select_for_update().filter(domain_name__iexact=name).first()
@@ -254,7 +267,7 @@ def authority(domain,*,lock=False):
     grant=signing.loads(entry["grant"],salt=SALT)
     item=domain.order_item
     from .live_cart import claims_for
-    if (digest(domain.registrant_contact)!=grant.get("contact_digest") or domain.management_kind!="registrar" or domain.registrar not in ("cloudflare-registrar-live","resellerclub","namecheap") or domain.status!="pending"
+    if (digest(domain.registrant_contact)!=grant.get("contact_digest") or domain.management_kind!="registrar" or domain.registrar not in ("cloudflare-registrar-live","resellerclub","namecheap",*ASYNC_REGISTRARS) or domain.status!="pending"
         or not item or item.pk!=grant["item"] or item.order_id!=grant["order"] or item.item_type!="domain"
         or domain.registration_type!=grant.get("operation","register") or item.domain_name!=domain.domain_name or domain.domain_name!=grant["domain"] or domain.client_id!=grant["owner"]
         or item.order.client_id!=domain.client_id or not valid_years(grant["years"]) or item.months!=12*grant["years"] or item.quantity!=1 or str(item.subtotal)!=grant["retail"]
@@ -288,6 +301,9 @@ def transition(domain_id):
             return "held"
         if row.adapter_key=="resellerclub":
             from .resellerclub_registration import advance
+            return advance(domain,entry,grant,invoice,row,secret,adapter)
+        if row.adapter_key in ASYNC_REGISTRARS:
+            from .async_registration import advance
             return advance(domain,entry,grant,invoice,row,secret,adapter)
         if row.adapter_key=="namecheap":
             from .namecheap_registration import advance
@@ -367,8 +383,8 @@ def transition(domain_id):
 def reconcile_confirmed(domain_id):
     """Refresh expiry/status only from the same paid supplier resource."""
     try:
-        domain=Domain.objects.get(pk=domain_id,registrar__in=("cloudflare-registrar-live","resellerclub","namecheap"),management_kind="registrar")
-        if domain.registrar in ("resellerclub","namecheap"):
+        domain=Domain.objects.get(pk=domain_id,registrar__in=("cloudflare-registrar-live","resellerclub","namecheap",*ASYNC_REGISTRARS),management_kind="registrar")
+        if domain.registrar in ("resellerclub","namecheap",*ASYNC_REGISTRARS):
             from .resellerclub_lifecycle import reconcile
             return reconcile(domain)
         entry=domain.metadata[KEY]
@@ -423,7 +439,7 @@ def reconcile_confirmed(domain_id):
 def run_due():
     if not enabled():
         return None
-    row=Domain.objects.filter(status="pending",registrar__in=("cloudflare-registrar-live","resellerclub","namecheap"),order_item__order__status="paid",
+    row=Domain.objects.filter(status="pending",registrar__in=("cloudflare-registrar-live","resellerclub","namecheap",*ASYNC_REGISTRARS),order_item__order__status="paid",
         metadata__live_domain_registration_v1__state__in=("queued","uncertain")).order_by("updated_at","pk").first()
     if not row:return None
     result=transition(row.pk)
@@ -433,7 +449,7 @@ def run_due():
 
 def run_due_confirmed():
     if not enabled():return None
-    confirmed=Domain.objects.filter(registrar__in=("cloudflare-registrar-live","resellerclub","namecheap"),management_kind="registrar",
+    confirmed=Domain.objects.filter(registrar__in=("cloudflare-registrar-live","resellerclub","namecheap",*ASYNC_REGISTRARS),management_kind="registrar",
         metadata__live_domain_registration_v1__state="confirmed").filter(
             Q(metadata__live_domain_registration_v1__reconcile_after__isnull=True)|
             Q(metadata__live_domain_registration_v1__reconcile_after__lte=timezone.now().isoformat())
@@ -483,7 +499,7 @@ def checkout_readiness(user,name):
         name=require_domain(name)
         if name.count(".")!=1:
             return {"available":False}
-        existing=Domain.objects.filter(domain_name__iexact=name,client_id=user.pk,registrar__in=("cloudflare-registrar-live","resellerclub","namecheap"),status="pending").first()
+        existing=Domain.objects.filter(domain_name__iexact=name,client_id=user.pk,registrar__in=("cloudflare-registrar-live","resellerclub","namecheap",*ASYNC_REGISTRARS),status="pending").first()
         if existing and existing.order_item_id:
             invoice=Invoice.objects.filter(order_id=existing.order_item.order_id,client_id=user.pk).first()
             if invoice:

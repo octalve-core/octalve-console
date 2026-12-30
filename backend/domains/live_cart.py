@@ -1,6 +1,7 @@
 """Live mixed registrar/shared-hosting basket, one invoice and durable per-line claims."""
 from decimal import Decimal
 from uuid import UUID
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction,DatabaseError
@@ -101,6 +102,9 @@ def accept_cart(user,token,contact,checkout_id):
         if g["owner"]!=user.pk or g["operation"]!="register" or not valid_years(g["years"]) or str(retail_for(p,"register",g["years"]))!=g["retail"] or p.metadata.get("published_registrar")!=g["route"] or p.metadata.get("published_registrar_cost_v1")!=g["cost"]:raise RegistrationRefused()
         row,_=load(g["route"])
         require_domain(g["domain"],row.adapter_key)
+        if row.adapter_key in ASYNC_REGISTRARS:
+            from providers.registrar_execution import validate_request
+            validate_request(row.adapter_key,contact)
         if row.adapter_key=="namecheap":
             from providers.namecheap_live import validate_contact as validate_namecheap_contact
             validate_namecheap_contact(contact)

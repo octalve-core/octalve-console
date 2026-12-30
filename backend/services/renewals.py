@@ -95,7 +95,7 @@ def end_of_term(start,months,anchor):
     return result.replace(day=min(anchor,calendar.monthrange(result.year,result.month)[1]))
 
 def _original(service, *, allow_suspended=False):
-    if (service.service_type!="hosting" or (service.status!="active" and not (allow_suspended and service.status=="suspended" and service.suspension_reason=="Octalve verified nonpayment")) or not service.auto_renew
+    if (service.service_type not in ("hosting", "vps") or (service.status!="active" and not (allow_suspended and service.status=="suspended" and service.suspension_reason=="Octalve verified nonpayment")) or not service.auto_renew
             or not service.client.is_active or not service.activated_at or not service.provider_identifier
             or not service.order_id or not service.invoice_id or not service.order_item_id
             or not service.provider_id or not service.provider_package_id or service.billing_cycle not in MONTHS):
@@ -110,11 +110,15 @@ def _original(service, *, allow_suspended=False):
         raise RenewalRefused("Original paid hosting authority is unavailable.")
     if Transaction.objects.filter(invoice=original,metadata__financial_exception_review_required=True).exists():
         raise RenewalRefused("Original payment requires financial review.")
-    proof=VerifiedHostingBinding.objects.filter(service=service,revoked_at__isnull=True,
-        confirmation_source="provider_api_readback",provider_id_snapshot=service.provider_id).first()
-    digest=account_digest(service)
-    if not proof or not digest or proof.account_digest!=digest or proof.confirmed_at<service.activated_at:
-        raise RenewalRefused("Original supplier account proof is unavailable.")
+    if service.service_type == "vps":
+        from provisioning.compute import binding
+        proof, _, _ = binding(service)
+    else:
+        proof=VerifiedHostingBinding.objects.filter(service=service,revoked_at__isnull=True,
+            confirmation_source="provider_api_readback",provider_id_snapshot=service.provider_id).first()
+        digest=account_digest(service)
+        if not proof or not digest or proof.account_digest!=digest or proof.confirmed_at<service.activated_at:
+            raise RenewalRefused("Original supplier account proof is unavailable.")
     if Service.objects.filter(provider_id=service.provider_id,provider_identifier__iexact=service.provider_identifier).exclude(pk=service.pk).exists():
         raise RenewalRefused("Ambiguous hosting account.")
     if service.metadata.get("hosting_cancellation_v1") or ServiceActionLog.objects.filter(service=service,action="cancel",details__state="pending_review").exists():
@@ -131,6 +135,15 @@ def _price(service,p):
     if not revision or not cycle:
         raise RenewalRefused("Published renewal period unavailable.")
     snap=revision.snapshot
+    if service.service_type == "vps":
+        from providers.compute_inventory import approved, ERRORS, ProviderPackage
+        try:
+            package = ProviderPackage.objects.get(pk=snap["supplier_inventory_id"], provider_id=service.provider_id)
+            approved(package)
+            if cycle.price < Decimal(package.pricing["cycles"][cycle.cycle_key]):
+                raise ValueError()
+        except ERRORS:
+            raise RenewalRefused("Refresh the server package before invoicing.") from None
     if snap.get("supplier_provider_id")!=service.provider_id or snap.get("technical_package_id")!=service.provider_package_id or snap.get("currency")!=service.currency:
         raise RenewalRefused("Published package differs from existing service.")
     rows=[row for row in snap.get("billing_cycles",[]) if row.get("cycle_key")==cycle.cycle_key]
@@ -189,7 +202,7 @@ def issue(service_id,*,now=None):
     order=Order.objects.create(client_id=service.client_id,status="pending_payment",source="renewal",
         currency=service.currency,subtotal=subtotal,tax_total=tax,total=total)
     item=OrderItem.objects.create(order=order,product_id=service.product_id,plan_id=service.plan_id,billing_cycle_id=cycle.pk,
-        item_type="hosting",description=f"Renewal of {service.label} ({service.billing_cycle})",domain_name=service.domain_name,
+        item_type=service.service_type,description=f"Renewal of {service.label} ({service.billing_cycle})",domain_name=service.domain_name,
         quantity=1,unit_price=subtotal,subtotal=subtotal,cycle_key=service.billing_cycle,months=cycle.months,
         metadata={"renewal_only":True})
     invoice_policy=invoice_issuance_policy()
@@ -349,7 +362,7 @@ def run_due(limit=10):
     # Scan only terms without a current invoice; the service lock is the actual fence.
     from django.db.models import Exists,OuterRef
     current=InvoiceItem.objects.filter(service_id=OuterRef("pk"),period_start=OuterRef("next_due_date"),invoice__metadata__type="renewal")
-    ids=Service.objects.filter(service_type="hosting",status="active",auto_renew=True,next_due_date__lte=timezone.now()+timedelta(days=p["invoice_lead_days"])).annotate(already=Exists(current)).filter(already=False).order_by("next_due_date","pk").values_list("pk",flat=True)[:limit]
+    ids=Service.objects.filter(service_type__in=("hosting","vps"),status="active",auto_renew=True,next_due_date__lte=timezone.now()+timedelta(days=p["invoice_lead_days"])).annotate(already=Exists(current)).filter(already=False).order_by("next_due_date","pk").values_list("pk",flat=True)[:limit]
     for pk in ids:
         try:
             _,created=issue(pk)

@@ -226,7 +226,7 @@ class OrderViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
                     'billing_period': billing_cycle.cycle_key,
                 }
 
-            OrderItem.objects.create(
+            created_item = OrderItem.objects.create(
                 order=order,
                 product_id=plan.product.id,
                 plan_id=plan.id,
@@ -255,6 +255,9 @@ class OrderViewSet(ResourceIdentityLookupMixin, viewsets.ModelViewSet):
         # Create invoice via billing app
         from billing.models import Invoice
         invoice = Invoice.create_from_order(order)
+        if created_item.item_type == "vps":
+            from provisioning.compute import bind_order
+            bind_order(invoice, created_item, item_data["compute_policy"])
         
         data = OrderSerializer(order).data
         data['invoice'] = {

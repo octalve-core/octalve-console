@@ -77,3 +77,30 @@ class ModernRegistrarInventoryTests(SimpleTestCase):
             _get("spaceship",credentials,"/tlds/com/pricing",session_factory=lambda:session)
         with self.assertRaises(ProviderReadbackFailed):
             _get("dynadot",credentials,"register",session_factory=lambda:session)
+
+
+class CommercialRegistrarTests(SimpleTestCase):
+    def test_orders_must_match_the_exact_domain_and_action(self):
+        from providers.opensrs_execution import OpenSRS
+        from providers.registrar_execution import Dynadot, Spaceship
+        registrar = OpenSRS({}, {})
+        order = {"domain": "example.com", "id": "7", "reg_type": "transfer", "status": "pending"}
+        with patch.object(registrar, "call", return_value={"field_hash": order}):
+            self.assertFalse(registrar.complete("example.com", {"id": "7"}, "transfer"))
+            order["status"] = "completed"
+            self.assertTrue(registrar.complete("example.com", {"id": "7"}, "transfer"))
+            for name, action in (("other.net", "transfer"), ("example.com", "register")):
+                with self.assertRaises(ProviderReadbackFailed):
+                    registrar.complete(name, {"id": "7"}, action)
+        api = Spaceship({}, {})
+        with patch.object(api, "call", return_value={"status": "pending"}) as call:
+            self.assertFalse(api.complete("example.net", {"id": "7"}, "register"))
+            call.assert_called_once_with("/async-operations/7")
+            with self.assertRaises(ProviderReadbackFailed):
+                api.complete("example.net", {"id": "/other"}, "register")
+        api = Dynadot({}, {})
+        item = {"ItemName": "example.com", "ItemTypeName": "Transfer Away", "ItemStatus": "Completed"}
+        with patch.object(api, "call", return_value={"OrderStatus": {"OrderId": 7, "OrderStatus": "Completed", "ItemList": [item]}}):
+            self.assertFalse(api.complete("example.com", {"id": "7"}, "transfer"))
+            item["ItemTypeName"] = "Domain Transfer"
+            self.assertTrue(api.complete("example.com", {"id": "7"}, "transfer"))

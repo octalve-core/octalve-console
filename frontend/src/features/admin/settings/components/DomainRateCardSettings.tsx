@@ -33,7 +33,7 @@ function markup(cost:string|undefined,fx:string,rule:MarkupRule):string|null{
  return Number.isFinite(result)&&result>0&&result<=99999999.99?(Math.ceil(result*100-1e-7)/100).toFixed(2):null;
 }
 const registrarAdapters=["cloudflare-registrar","cloudflare-registrar-live","resellerclub","namecheap","opensrs","spaceship","dynadot"];
-const publicationAdapters=["cloudflare-registrar-live","resellerclub","namecheap"];
+const publicationAdapters=["cloudflare-registrar-live","resellerclub","namecheap","opensrs","spaceship","dynadot"];
 const registrarStatus=(r:DraftConnection)=>r.adapter_key==="cloudflare-registrar"?"Sandbox only":r.environment==="test"?"Test account":r.verification_status==="verified"?"Verified":r.verification_status==="recheck_required"?"Recheck required":"Awaiting verification";
 const editorHref=(tld:string)=>"/admin/domain-pricing?edit="+encodeURIComponent(tld);
 export function DomainRateCardSettings({editTld}:{editTld?:string}){

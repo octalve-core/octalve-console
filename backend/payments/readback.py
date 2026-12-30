@@ -28,6 +28,30 @@ class ConfirmedGatewayPayment:
     currency: str
     amount: Decimal
     remote_id: str
+    fee: Decimal | None = None
+
+
+def collection_fee(code, amount, data):
+    """Provider-reported merchant deductions. An omitted fee is never evidence of zero."""
+    try:
+        if code == "paystack":
+            minor = data.get("fees")
+            if type(minor) is not int:
+                return None
+            value = Decimal(minor) / 100
+        elif code in ("flutterwave", "monnify"):
+            net = data.get("amount_settled" if code == "flutterwave" else "settlementAmount")
+            if type(net) not in (int, str, Decimal):
+                return None
+            net = Decimal(net)
+            if not net.is_finite() or net.as_tuple().exponent < -2 or net <= 0 or net > amount:
+                return None
+            value = amount - net
+        else:
+            return None
+        return value if 0 <= value < amount else None
+    except (ArithmeticError, TypeError, ValueError):
+        return None
 
 
 PAYSTACK_STATES = frozenset({
@@ -126,7 +150,7 @@ def _read_gateway_payment(intent, secret, *, getter=None, inspect_pilot=False):
             if (data.get("paymentStatus")!="PAID" or data.get("paymentReference")!=ref or data.get("currencyCode")!=intent.currency
                     or amount!=_money(intent.amount) or not remote_id_valid("monnify",remote_id)):
                 raise PaymentReadbackRejected("Monnify payment details could not be confirmed.")
-            return ConfirmedGatewayPayment(gateway.code,ref,intent.currency,amount,remote_id)
+            return ConfirmedGatewayPayment(gateway.code,ref,intent.currency,amount,remote_id,collection_fee(gateway.code,amount,data))
         except (AlternativeUnavailable,TypeError,KeyError):
             raise PaymentReadbackRejected("Monnify payment verification failed.") from None
     if gateway.code == "paystack":
@@ -189,7 +213,7 @@ def _read_gateway_payment(intent, secret, *, getter=None, inspect_pilot=False):
                 or not str(remote_id).isascii() or not str(remote_id).isdigit() or len(str(remote_id)) > 35):
             raise PaymentReadbackRejected("Verified gateway identity, amount or currency mismatch.")
         return ConfirmedGatewayPayment(
-            gateway.code, ref, intent.currency, amount, str(remote_id))
+            gateway.code, ref, intent.currency, amount, str(remote_id), collection_fee(gateway.code,amount,data))
     except (requests.RequestException, ValueError, TypeError, KeyError,
             UnicodeError, OSError, OverflowError) as exc:
         if isinstance(exc, PaymentReadbackRejected):

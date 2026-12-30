@@ -165,7 +165,7 @@ export function ClientDomainManagementView({mode}: {mode:DomainManagementMode}){
                   ${mode===item.mode?"bg-console-primary text-white":"bg-slate-100 text-console-ink hover:bg-slate-200"}`}>
                 {item.label}</Link>)}
             </div>
-            {((domain.registrar==="resellerclub"&&mode!=="dns")||(domain.registrar==="namecheap"&&(mode==="renewal"||mode==="nameservers")))?<ResellerClubControls domainId={id} mode={mode} registrar={domain.registrar}/>:null}
+            {((domain.registrar==="resellerclub"&&mode!=="dns")||(["namecheap","opensrs","spaceship","dynadot"].includes(domain.registrar??"")&&(mode==="renewal"||mode==="nameservers")))?<ResellerClubControls domainId={id} mode={mode} registrar={domain.registrar}/>:null}
           {mode==="overview"?<WorkspaceGrid variant="domainFacts" as="dl" className="mt-5">
               {info.map(([label,value])=><div key={label} className="rounded-xl bg-slate-50 p-4">
                 <dt className="text-xs text-console-muted">{label}</dt>

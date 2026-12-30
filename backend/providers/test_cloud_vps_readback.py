@@ -160,3 +160,105 @@ class ExtraRegistrarReadbackTests(SimpleTestCase):
         with self.assertRaises(ProviderReadbackFailed):
             opensrs_price_inventory({"reseller_username": "merchant"}, "fixture-token-1234", "octalve-fixture.com", session_factory=lambda: session)
         session.post.assert_called_once()
+
+
+from decimal import Decimal
+from unittest.mock import patch
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from django.test import TransactionTestCase
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from billing.models import Invoice
+from orders.models import Order, OrderItem
+from payments.models import PaymentGateway, Transaction
+from services.models import Service
+from providers.connection_models import IntegrationConnection
+from providers.compute_api import Compute, Unavailable, public_key
+from providers.compute_inventory import approved, save_package
+from providers.models import ProviderPackage
+from provisioning import compute
+
+
+class ComputeProtocolTests(SimpleTestCase):
+    def test_power_actions_are_reversible_and_resource_bound(self):
+        for supplier, off, on in (
+            ("digitalocean", ("/droplets/17/actions", {"type": "power_off"}), ("/droplets/17/actions", {"type": "power_on"})),
+            ("hetzner", ("/servers/17/actions/poweroff", {}), ("/servers/17/actions/poweron", {})),
+            ("vultr", ("/instances/17/halt", {}), ("/instances/17/start", {})),
+        ):
+            api = Compute(supplier, "synthetic-access-only")
+            api.call = MagicMock()
+            for op, target in (("suspend", off), ("restore", on)):
+                api.power("17", op)
+                api.call.assert_called_with(*target)
+            with self.assertRaises(Unavailable):
+                api.power("../17", "restore")
+            self.assertEqual(api.call.call_count, 2)
+
+    def test_invalid_keys_fail_before_dispatch(self):
+        for invalid in ("", "private key", "ssh-rsa AAAA", "ssh-ed25519 aaaa\nother"):
+            with self.assertRaises(Unavailable):
+                public_key(invalid)
+
+
+class ComputeDispatchTests(TransactionTestCase):
+    def setUp(self):
+        for target, value in (("services.renewals.audit_keyring", ("ci", {"ci": b"synthetic-test-only"})),
+                              ("providers.compute_inventory.qualified_vault", True),
+                              ("providers.compute_inventory.enabled", True),
+                              ("providers.compute_inventory.verify_chain", None)):
+            p = patch(target, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+        user = get_user_model().objects.create_user(username="compute-fixture", email="compute@example.test", role="client")
+        row = IntegrationConnection.objects.create(adapter_key="digitalocean", label="Isolated account", environment="live")
+        self.spec = dict(sku="s-1vcpu-1gb", region="fra1", image="ubuntu-24-04-x64", monthly="5", currency="USD",
+                         specs={"vcpu": 1, "ram_mb": 1024, "disk_gb": 25})
+        package = ProviderPackage.objects.get(pk=save_package(row, self.spec, "1000", user)["id"])
+        policy, _ = approved(package)
+        key = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode()
+        now = timezone.now()
+        self.order = Order.objects.create(client=user, status="paid", currency="NGN", paid_at=now)
+        self.item = OrderItem.objects.create(order=self.order, product_id=1, plan_id=1, billing_cycle_id=1, item_type="vps",
+            description="Ubuntu", unit_price=Decimal("6000.00"), quantity=1, cycle_key="1mo", months=1,
+            config={"ssh_public_key": key, "catalog_offer_snapshot": {"price": "6000.00",
+                    "technical_package_id": package.provider_package_id, "supplier_provider_id": package.provider_id}})
+        invoice = Invoice.objects.create(client=user, order=self.order, status="paid", currency="NGN", subtotal=6000,
+            total=6000, amount_paid=6000, due_date=now, paid_at=now)
+        compute.bind_order(invoice, self.item, policy)
+        gateway = PaymentGateway.objects.create(code="paystack", name="Fixture", status="active", test_mode=False)
+        self.payment = Transaction.objects.create(client=user, invoice=invoice, gateway=gateway, reference="COMPUTE_FIXTURE",
+            provider_reference="12345", transaction_type="payment", status="successful", currency="NGN", amount=6000,
+            net_amount=6000, paid_at=now, webhook_verified=True, metadata={"payment_mode": "live",
+                "verification_source": "provider_api_verified", "provider_api_verified": True, "verified_remote_id": "12345"})
+
+    @patch("provisioning.compute.client")
+    def test_uncertain_create_is_read_back_only(self, factory):
+        api = factory.return_value
+        api.quote.return_value = self.spec
+        api.create.side_effect = Unavailable()
+        with self.assertRaises(Unavailable):
+            compute.advance(self.item.pk)
+        api.lookup.return_value = "121"
+        api.inspect.return_value = ("active", "1.1.1.1")
+        self.assertTrue(compute.advance(self.item.pk))
+        api.create.assert_called_once()
+        api.lookup.assert_called_once()
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "provisioned")
+        self.assertEqual(Service.objects.get(order=self.order).provider_identifier, "121")
+        with self.assertRaises(ValueError):
+            compute.advance(self.item.pk)
+        api.create.assert_called_once()
+
+    @patch("provisioning.compute.client")
+    def test_use_only_the_paid_configuration(self, factory):
+        Transaction.objects.filter(pk=self.payment.pk).update(webhook_verified=False)
+        with self.assertRaises(ValueError):
+            compute.advance(self.item.pk)
+        Transaction.objects.filter(pk=self.payment.pk).update(webhook_verified=True)
+        OrderItem.objects.filter(pk=self.item.pk).update(unit_price=1)
+        with self.assertRaises(ValueError):
+            compute.advance(self.item.pk)
+        factory.assert_not_called()

@@ -134,14 +134,17 @@ def settle_verified_intent(intent_id, *, getter=None, signed_event_id=None):
             raise SettlementRefused("Gateway transaction has already been settled.")
 
         now = timezone.now()
+        fee = getattr(verified, "fee", None)
         saved = Transaction.objects.create(
             client_id=locked.client_id, invoice=invoice, gateway=locked.gateway,
             reference=locked.reference, provider_reference=verified.remote_id,
             transaction_type="payment", status="successful",
-            currency=verified.currency, amount=verified.amount, fee=Decimal("0"),
-            net_amount=verified.amount,
+            currency=verified.currency, amount=verified.amount, fee=fee if fee is not None else Decimal("0"),
+            net_amount=verified.amount - (fee or Decimal("0")),
             webhook_verified=event is not None,
             metadata={"verification_source": "provider_api_verified",
+                      "collection_fee_confirmed": fee is not None,
+                      "payout_state": "awaiting_reconciliation" if fee is not None else "fee_unknown",
                       "provider_api_verified": True,
                       "verified_remote_id": verified.remote_id, **({"signed_event_id":event.pk,"payment_mode":"live"} if event else {})},
             paid_at=now,
@@ -168,6 +171,9 @@ def settle_verified_intent(intent_id, *, getter=None, signed_event_id=None):
         elif order.source=="renewal":
             from services.renewals import apply
             db_transaction.on_commit(lambda invoice_id=invoice.pk: apply(invoice_id),robust=True)
+        elif order.items.filter(item_type="vps").exists():
+            from services.commercial_scheduler import wake
+            wake("provisioning")
         elif enabled():
             db_transaction.on_commit(lambda order_id=order.pk: stage_order_after_payment(order_id))
         return saved, True

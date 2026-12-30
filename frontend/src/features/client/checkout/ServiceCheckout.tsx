@@ -30,6 +30,7 @@ export function ServiceCheckout(){
   const [checkoutId,setCheckoutId]=useState("");
   const [stage,setStage]=useState<Stage>("domain");
   const [domainChoice,setDomainChoice]=useState<DomainChoice>("later");
+  const [sshKey,setSshKey]=useState("");
   const [domain,setDomain]=useState("");
   const [coupon,setCoupon]=useState("");
   const [quote,setQuote]=useState<CheckoutQuote|null>(null);
@@ -69,8 +70,10 @@ export function ServiceCheckout(){
   const selected=useMemo(()=>plans.find(item=>item.id===planId),[plans,planId]);
   const cycle=selected?.cycles.find(item=>item.key===cycleKey);
   const normalizedDomain=domain.trim().toLowerCase().replace(/\.$/,"");
-  const selectedDomain=domainChoice==="existing"?normalizedDomain:"";
-  const validDomain=domainChoice==="later"||
+  const compute=selected?.productType==="vps";
+  const key=sshKey.trim().split(/\s+/).slice(0,2).join(" ");
+  const selectedDomain=!compute&&domainChoice==="existing"?normalizedDomain:"";
+  const validDomain=compute?/^ssh-(ed25519|rsa) [A-Za-z0-9+/]+=*$/.test(key):domainChoice==="later"||
     (domainChoice==="existing"&&domainPattern.test(normalizedDomain));
   const canReview=!!selected&&!!cycle&&!!checkoutId&&validDomain&&!working;
   const amount=quote?Number(quote.total):(cycle?.price||0)+(cycle?.setupFee||0);
@@ -78,13 +81,13 @@ export function ServiceCheckout(){
   const checkoutPayload=(key=checkoutId)=>({
     checkout_id:key,
     items:[{plan_id:Number(selected?.id),offer_revision:selected?.revision??undefined,
-      cycle_key:cycleKey,quantity:1,domain_name:selectedDomain}],
+      cycle_key:cycleKey,quantity:1,domain_name:selectedDomain,...(compute?{config:{ssh_public_key:key}}:{})}],
     ...(coupon.trim()?{coupon_code:coupon.trim().toUpperCase()}:{})
   });
 
   function checkoutKeyForSelection(){
     const fingerprint=JSON.stringify([
-      planId,cycleKey,domainChoice,selectedDomain,coupon.trim().toUpperCase()
+      planId,cycleKey,domainChoice,selectedDomain,compute?key:"",coupon.trim().toUpperCase()
     ]);
     const storageKey="octalve-cloud-active-hosting-checkout";
     try{
@@ -147,9 +150,19 @@ export function ServiceCheckout(){
       {selected&&cycle&&stage!=="completed"?<CheckoutColumns summary={<CheckoutQuoteSummary plan={selected} cycleKey={cycleKey} quote={quote} coupon={coupon} stage={stage} onCouponChange={value=>{setCoupon(value);setQuote(null);}} onChangeRequest={()=>{setStage("domain");setQuote(null);setAgreed(false);}}/>}>
         <CommercePanel className="min-w-0">
           {stage==="domain"?<>
-            <ServiceDomainChoice choice={domainChoice} domain={domain} invalid={!!normalizedDomain&&!validDomain}
+            {compute?<div className="space-y-4">
+              <h2 className="text-xl font-medium">Set up SSH access</h2>
+              <p className="text-sm leading-6 text-console-muted">Ubuntu 24.04 will use this public key for root access. Keep the private key on your device.</p>
+              <label className="block text-sm font-medium">SSH public key
+                <textarea autoComplete="off" spellCheck={false} rows={5} maxLength={2048} value={sshKey}
+                 placeholder="ssh-ed25519 …" onChange={event=>{setSshKey(event.target.value);setQuote(null);setError("");}}
+                 className="mt-2 w-full rounded-xl border border-console-line p-3 font-mono text-sm"/>
+              </label>
+              <p className="text-xs text-console-muted">Use an Ed25519 or RSA public key of at least 3072 bits for RSA.</p>
+              {sshKey&&!validDomain?<p role="alert" className="text-sm text-rose-700">Paste the single line from your .pub file.</p>:null}
+            </div>:<ServiceDomainChoice choice={domainChoice} domain={domain} invalid={!!normalizedDomain&&!validDomain}
               onChoice={value=>{setDomainChoice(value);setQuote(null);setError("");}}
-              onDomainChange={value=>{setDomain(value);setQuote(null);}}/>
+              onDomainChange={value=>{setDomain(value);setQuote(null);}}/>}
             <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
               <Link href="/client/order" className="inline-flex items-center gap-2 text-sm font-medium text-[#0064E0]"><ArrowLeft className="h-4 w-4"/>Change plan</Link>
               <button type="button" disabled={!canReview} onClick={()=>{void review();}} className={actionClass}>
@@ -167,7 +180,7 @@ export function ServiceCheckout(){
                 <span className="text-sm font-medium">{formatPlanAmount(cycle.price,selected.currency)}</span>
               </div>
               <p className="border-t border-slate-100 pt-3 text-sm text-slate-600">
-                Domain: {selectedDomain||"I'll connect one later"}
+                {compute?"Ubuntu 24.04 · SSH key ending "+key.slice(-12):"Domain: "+(selectedDomain||"I'll connect one later")}
               </p>
               <div className="flex justify-between gap-2 text-sm text-slate-600">
                 <span>Discount {quote?.coupon_code?`(${quote.coupon_code})`:""}</span>
@@ -193,7 +206,7 @@ export function ServiceCheckout(){
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <button type="button" className="inline-flex gap-2 text-sm font-medium text-[#0064E0]"
                 onClick={()=>{setStage("domain");setQuote(null);setAgreed(false);}}>
-                <ArrowLeft className="h-4 w-4"/>Edit domain
+                <ArrowLeft className="h-4 w-4"/>{compute?"Edit SSH key":"Edit domain"}
               </button>
               <button type="submit" disabled={!agreed||working||!quote} className={actionClass}>
                 {working?<Loader2 className="h-4 w-4 animate-spin"/>:null}

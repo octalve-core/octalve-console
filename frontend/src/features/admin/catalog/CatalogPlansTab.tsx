@@ -27,17 +27,17 @@ export function CatalogPlansTab(p:Props){
  const [globalRule,setGlobalRule]=useState<MarkupRule|null>(null);
  const [mode,setMode]=useState<"percent"|"fixed">("percent");
  const selected=p.packages.find(x=>String(x.id)===p.packageId);
- const hostingProducts=p.products.filter(product=>["shared_hosting","wordpress_hosting"].includes(product.product_type));
+ const hostingProducts=p.products.filter(product=>["shared_hosting","wordpress_hosting","vps"].includes(product.product_type));
  const hostingPlans=p.plans.filter(plan=>hostingProducts.some(product=>product.id===plan.product));
  const preview=p.features.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
  function wholesale(cycle:Cycle){const value=selected?.pricing?.cycles?.[cycle.cycle_key];return selected?.pricing?.currency===p.currency&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;}
  function calculated(cycle:Cycle){const cost=wholesale(cycle),n=Number(markup);if(cost===null||!markup.trim()||!Number.isFinite(n)||n<0)return null;const price=mode==="percent"?cost*(1+n/100):cost+n;return Number.isFinite(price)&&price>0&&price<=99999999.99?(Math.ceil(price*100)/100).toFixed(2):null;}
  const availableKeys=periods.filter(item=>!p.cycles.some(c=>c.cycle_key===item.key));
  return <div className="space-y-5">
-  <div><h2 className="text-xl font-medium tracking-tight text-console-ink">Build a hosting plan</h2>
-   <p className="mt-1 text-sm text-console-muted">Manage shared and WordPress plans.</p>
+  <div><h2 className="text-xl font-medium tracking-tight text-console-ink">Build a hosting or VPS plan</h2>
+   <p className="mt-1 text-sm text-console-muted">Set prices for shared hosting, WordPress and virtual servers.</p>
   </div>
-  <Panel><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-medium">Existing hosting plans</h3><input aria-label="Search hosting plans" className={field+" mt-0 sm:max-w-xs"} placeholder="Search plans" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+  <Panel><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-medium">Existing plans</h3><input aria-label="Search hosting plans" className={field+" mt-0 sm:max-w-xs"} placeholder="Search plans" value={query} onChange={e=>setQuery(e.target.value)}/></div>
    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead className="bg-slate-50 text-console-muted"><tr>{["Plan","Product","Default price",""].map((label,i)=><th key={i} className="p-3 text-xs font-medium">{label}</th>)}</tr></thead><tbody>{hostingPlans.filter(plan=>plan.name.toLowerCase().includes(query.toLowerCase())).map(plan=>{const cycle=(plan.billing_cycles||[]).find(c=>c.is_active&&c.is_default);return <tr key={plan.id} className="border-t border-console-line"><td className="p-3 font-medium">{plan.name}</td><td className="p-3">{hostingProducts.find(product=>product.id===plan.product)?.name??"—"}</td><td className="p-3 tabular-nums">{cycle?plan.currency+" "+cycle.price+" / "+(periods.find(t=>t.key===cycle.cycle_key)?.label??cycle.cycle_key):"—"}</td><td className="p-3 text-right"><button className="rounded-lg border border-console-line px-3 py-2 text-xs font-medium text-console-primary" type="button" onClick={()=>p.onRevision(String(plan.id))}>Edit</button></td></tr>})}{!hostingPlans.filter(plan=>plan.name.toLowerCase().includes(query.toLowerCase())).length?<tr><td colSpan={4} className="p-6 text-center text-console-muted">No matching hosting plans.</td></tr>:null}</tbody></table></div>
   </Panel>
   <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(340px,1fr)]">
@@ -47,7 +47,14 @@ export function CatalogPlansTab(p:Props){
      <div className="mt-5 grid gap-4 sm:grid-cols-2">
       <Field label="Revise published plan"><select className={field} value={p.revisionPlan} onChange={e=>p.onRevision(e.target.value)}><option value="">Create new plan</option>{hostingPlans.map(plan=><option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></Field>
       <Field label="Octalve product"><select className={field} value={p.selectedProduct} onChange={e=>p.setSelectedProduct(e.target.value)}><option value="">Choose product</option>{hostingProducts.map(product=><option key={product.id} value={product.id}>{product.name} · {product.status}</option>)}</select></Field>
-      <Field label="Approved supplier inventory"><select className={field} value={p.packageId} onChange={e=>p.setPackageId(e.target.value)}><option value="">Select approved supplier package</option>{p.packages.filter(item=>item.is_active).map(item=><option key={item.id} value={item.id}>{item.provider_name} · {item.name}</option>)}</select></Field>
+      <Field label="Approved supplier inventory"><select className={field} value={p.packageId} onChange={e=>{
+       p.setPackageId(e.target.value);
+       const server=p.packages.find(item=>String(item.id)===e.target.value)?.specs;
+       if(server?.vcpu&&server.ram_mb&&server.disk_gb){
+        p.setCurrency("NGN");
+        p.setFeatures(["vCPU: "+server.vcpu,"Memory: "+server.ram_mb+" MB","Disk: "+server.disk_gb+" GB","Image: Ubuntu 24.04"].join("\n"));
+       }
+      }}><option value="">Select approved supplier package</option>{p.packages.filter(item=>item.is_active).map(item=><option key={item.id} value={item.id}>{item.provider_name} · {item.name}</option>)}</select></Field>
       <Field label="Retail plan name"><input className={field} value={p.name} onChange={e=>p.setName(e.target.value)} maxLength={100} placeholder="Octalve Business"/></Field>
       <Field label="Public plan URL slug"><input className={field} value={p.slug} onChange={e=>p.setSlug(e.target.value.toLowerCase())} maxLength={100} placeholder="octalve-business" pattern="[a-z0-9]+(-[a-z0-9]+)*" disabled={Boolean(p.revisionPlan)}/></Field>
       <Field label="Retail currency"><input className={field} value={p.currency} onChange={e=>p.setCurrency(e.target.value.toUpperCase())} maxLength={3} placeholder="NGN"/></Field>

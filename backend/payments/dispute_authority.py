@@ -126,6 +126,9 @@ def resolve(user,event_id,resolution,amount_minor,message,password,totp,receipt=
             or locked.metadata.get(KEY)):
             raise ExceptionRefused("Another financial operation is unresolved.")
         from domains.models import Domain
+        from orders.models import OrderItem
+        if resolution=="merchant-accepted" and OrderItem.objects.filter(order_id=locked.invoice.order_id,order__status="paid",item_type="vps",metadata__has_key="compute_attempt_v1").exists():
+            raise ExceptionRefused("Server creation is awaiting supplier confirmation.")
         if resolution=="merchant-accepted" and (Domain.objects.filter(order_item__order_id=locked.invoice.order_id,metadata__live_domain_registration_v1__state="uncertain").exists() or Domain.objects.filter(metadata__registrar_renewal_v1__invoice=locked.invoice_id,metadata__registrar_renewal_v1__state="uncertain").exists()):
             raise ExceptionRefused("A registrar operation is unresolved.")
         entry={"case_id":case,"resolution":resolution,"amount_minor":amount_minor,

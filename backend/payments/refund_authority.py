@@ -166,6 +166,9 @@ def request_refund(user,public_id,amount_minor,password,totp):
                 or locked.metadata.get("paystack_dispute_request_v1")):
                 raise ExceptionRefused("Existing payment exception requires review.")
             from domains.models import Domain
+            from orders.models import OrderItem
+            if OrderItem.objects.filter(order_id=locked.invoice.order_id,order__status="paid",item_type="vps",metadata__has_key="compute_attempt_v1").exists():
+                raise ExceptionRefused("Server creation is awaiting supplier confirmation.")
             if Domain.objects.filter(order_item__order_id=locked.invoice.order_id,
                 metadata__live_domain_registration_v1__state="uncertain").exists() or Domain.objects.filter(metadata__registrar_renewal_v1__invoice=locked.invoice_id,metadata__registrar_renewal_v1__state="uncertain").exists():
                 raise ExceptionRefused("Registrar dispatch outcome is unresolved.")

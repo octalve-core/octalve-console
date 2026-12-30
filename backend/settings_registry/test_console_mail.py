@@ -199,7 +199,7 @@ class ConsoleMailPolicyTests(TestCase):
   self.assertFalse(result.data["skipped"])
   self.assertTrue(EmailTemplate.objects.get(key="welcome").is_active)
   self.assertFalse(EmailTemplate.objects.get(key="promotion").is_active)
-  self.assertFalse(EmailTemplate.objects.get(key="vps_ready").is_active)
+  self.assertTrue(EmailTemplate.objects.get(key="vps_ready").is_active)
   self.assertFalse(ConsoleMailOutbox.objects.exists())
   self.assertFalse(self.api.post(base+"activate-connected/",{"confirm":True},format="json").data["activated"])
 

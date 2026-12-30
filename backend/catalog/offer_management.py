@@ -176,13 +176,20 @@ def check_supplier_offer(package, offer, product_type):
     model = provider.config.get('fulfillment_model')
     if model not in ('owned_server', 'partner_reseller'):
         raise serializers.ValidationError('Set provider fulfillment_model: owned_server or partner_reseller.')
-    if provider.adapter_type not in ('DirectAdminAdapter', 'CpanelAdapter'):
+    compute = bool(provider.config.get("compute_connection_id"))
+    if compute:
+        if product_type != "vps":
+            raise serializers.ValidationError("Choose a VPS product for this server package.")
+        from providers.compute_inventory import validate_offer
+        validate_offer(package, offer)
+    elif provider.adapter_type not in ('DirectAdminAdapter', 'CpanelAdapter'):
         raise serializers.ValidationError('No qualified package inventory adapter for this provider.')
-    if product_type == 'vps':
+    if not compute and product_type == 'vps':
         raise serializers.ValidationError('A DirectAdmin/WHM web-hosting package is not a VPS product. Await a qualified compute reseller adapter.')
     if not package.specs:
         raise serializers.ValidationError('Supplier resource inventory is missing.')
-    check_resource_claims(offer['features'], package.specs, provider.adapter_type)
+    if not compute:
+        check_resource_claims(offer['features'], package.specs, provider.adapter_type)
     if model == 'partner_reseller':
         wholesale = package.pricing
         if wholesale.get('currency') != offer['currency'] or not isinstance(wholesale.get('cycles'), dict):

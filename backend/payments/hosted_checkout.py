@@ -257,6 +257,10 @@ def reserve_hosted_checkout(invoice_id, gateway_code, *, poster=None, allow_test
         live_binding = not gateway.test_mode and "provider_vault_connection_id" in gateway.config
         if gateway.code in ALTERNATIVES and not gateway.test_mode and not live_binding and (getattr(settings,"CLOUD_LIVE_PAYSTACK_RECONCILIATION_ENABLED",False) or __import__("os").environ.get("VERCEL_ENV")=="production"):
             raise CheckoutRefused("Verified live vault binding required.")
+        if invoice.order.items.filter(item_type="vps").exists():
+            from provisioning.compute import payment_ready as compute_ready
+            if not live_binding or not compute_ready(invoice):
+                raise CheckoutRefused("The current VPS offer or server binding is unavailable.")
         if invoice.order.metadata.get("live_domain_registration_v1"):
             from domains.live_registration import enabled as registrar_enabled,KEY,SALT
             from domains.models import Domain
