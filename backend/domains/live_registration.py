@@ -125,7 +125,7 @@ def quote(user,name,operation="register",years=1,nameservers=None):
     name=require_domain(name)
     if name.count(".")!=1:
         raise RegistrationRefused("Only reviewed standard generic domain extensions are supported.")
-    gateway=PaymentGateway.objects.filter(code="paystack",status="active",test_mode=False).first()
+    gateway=next((g for g in PaymentGateway.objects.filter(code__in=("paystack","flutterwave","monnify"),status="active",test_mode=False) if resolve_live_key(g)),None)
     if not gateway or not resolve_live_key(gateway):
         raise RegistrationRefused("Live payment gateway unavailable.")
     if Domain.objects.filter(domain_name__iexact=name).exists():
@@ -245,8 +245,8 @@ def authority(domain,*,lock=False):
     payments=Transaction.objects.filter(invoice=invoice,transaction_type="payment",status="successful")
     if lock: payments=payments.select_for_update()
     payments=list(payments[:2])
-    if len(payments)!=1 or payments[0].gateway.code!="paystack" or not payments[0].webhook_verified or payments[0].metadata.get("payment_mode")!="live":
-        raise RegistrationRefused("Verified live Paystack payment required.")
+    if len(payments)!=1 or payments[0].gateway.code not in ("paystack","flutterwave","monnify") or not payments[0].webhook_verified or payments[0].metadata.get("payment_mode")!="live":
+        raise RegistrationRefused("Verified live payment required.")
     require_verified_settlement(invoice,payments[0])
     if invoice.total!=invoice.order.total or invoice.total!=sum(i.subtotal for i in invoice.order.items.all()):
         raise RegistrationRefused("Domain invoice changed.")
@@ -433,7 +433,7 @@ def published_checkout_ready(name, price):
         name = require_domain(name)
         if name.count(".") != 1:
             return False
-        gateway = PaymentGateway.objects.filter(code="paystack", status="active", test_mode=False).first()
+        gateway = next((g for g in PaymentGateway.objects.filter(code__in=("paystack","flutterwave","monnify"),status="active",test_mode=False) if resolve_live_key(g)),None)
         route = price.metadata.get("published_registrar")
         cost = price.metadata.get("published_registrar_cost_v1")
         if (not gateway or not resolve_live_key(gateway) or not isinstance(route, dict) or not isinstance(cost, dict)

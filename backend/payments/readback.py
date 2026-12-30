@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import requests
 from django.conf import settings
+from .alternative_transport import AlternativeUnavailable, read_monnify, remote_id_valid
 from .domain_pilot_scope import pilot_gateway_allowed
 from .sandbox import gateway_can_read, secret_matches_mode
 
@@ -89,6 +90,17 @@ def verify_gateway_intent(intent, *, getter=None, inspect_pilot=False, historica
     secret = gateway.get_secret_key()
     if not secret_matches_mode(gateway, secret, invoice):
         raise PaymentReadbackRejected("Gateway credential does not match approved execution mode.")
+    if gateway.code=="monnify":
+        try:
+            data=read_monnify(intent)
+            amount=_money(data.get("amountPaid"))
+            remote_id=data.get("transactionReference")
+            if (data.get("paymentStatus")!="PAID" or data.get("paymentReference")!=ref or data.get("currencyCode")!=intent.currency
+                    or amount!=_money(intent.amount) or not remote_id_valid("monnify",remote_id)):
+                raise PaymentReadbackRejected("Monnify payment details could not be confirmed.")
+            return ConfirmedGatewayPayment(gateway.code,ref,intent.currency,amount,remote_id)
+        except (AlternativeUnavailable,TypeError,KeyError):
+            raise PaymentReadbackRejected("Monnify payment verification failed.") from None
     if gateway.code == "paystack":
         url = "https://api.paystack.co/transaction/verify/" + quote(ref, safe="")
         query = None

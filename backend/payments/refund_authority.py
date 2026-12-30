@@ -24,7 +24,7 @@ STATES=("pending","processing","processed","failed","needs-attention")
 def original_authorized(original,gateway):
     if not isinstance(original.metadata,dict):
         return False
-    return (original.gateway_id==gateway.pk and original.transaction_type=="payment"
+    return (gateway.code=="paystack" and original.gateway_id==gateway.pk and original.transaction_type=="payment"
         and original.status=="successful" and original.currency=="NGN" and original.invoice_id
         and original.metadata.get("payment_mode")=="live"
         and original.metadata.get("provider_api_verified") is True

@@ -88,7 +88,7 @@ class PaymentInitializeView(APIView):
         if invoice_id < 1 or str(invoice_id) != str(request.data["invoice_id"]):
             return Response({"error": "Invalid invoice ID."},
                             status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(request.data["gateway"], str) or request.data["gateway"] not in ("paystack", "flutterwave"):
+        if not isinstance(request.data["gateway"], str) or request.data["gateway"] not in ("paystack", "flutterwave", "monnify"):
             return Response({"error": "Invalid hosted gateway."},
                             status=status.HTTP_400_BAD_REQUEST)
         invoice = Invoice.objects.filter(pk=invoice_id, client=request.user).first()
@@ -130,7 +130,11 @@ class CheckoutOptionsView(APIView):
         if allowed:
             from .sandbox import gateway_can_read, secret_matches_mode
             for gateway in PaymentGateway.objects.filter(
-                    code__in=("paystack", "flutterwave")):
+                    code__in=("paystack", "flutterwave", "monnify")):
+                if not gateway.test_mode and gateway.code in ("flutterwave","monnify"):
+                    from .live_binding import resolve_live_key
+                    from .live_reconciliation import enabled as reconciliation_enabled
+                    if not reconciliation_enabled() or not resolve_live_key(gateway):continue
                 if (gateway_can_read(gateway)
                         and secret_matches_mode(gateway, gateway.get_secret_key())):
                     gateways.append(gateway.code)
@@ -244,7 +248,7 @@ class WebhookView(APIView):
             from .hosted_checkout import CheckoutRefused
             from .readback import PaymentReadbackRejected
             try:
-                if event.gateway.code=="paystack" and not event.gateway.test_mode:
+                if not event.gateway.test_mode:
                     from .live_reconciliation import attempt
                     result=attempt(event.pk)
                 else:

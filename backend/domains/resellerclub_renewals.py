@@ -58,7 +58,7 @@ def create_invoice(domain,*,automatic=False):
         return {"invoice_public_id":str(invoice.public_id),"state":existing["state"]}
     if automatic and (not domain.auto_renew or domain.expiry_date>timezone.now()+timedelta(days=30)):
         raise RegistrationRefused()
-    gateway=PaymentGateway.objects.filter(code="paystack",status="active",test_mode=False).first()
+    gateway=next((g for g in PaymentGateway.objects.filter(code__in=("paystack","flutterwave","monnify"),status="active",test_mode=False) if resolve_live_key(g)),None)
     if not gateway or not resolve_live_key(gateway): raise RegistrationRefused()
     proof=read(domain,entry,adapter)
     if proof["status"]!="Active" or parse_datetime(proof["expires_at"])!=domain.expiry_date:
@@ -117,7 +117,7 @@ def paid(invoice,*,lock=False):
     rows=Transaction.objects.filter(invoice=invoice,status="successful",transaction_type="payment")
     if lock: rows=rows.select_for_update()
     rows=list(rows[:2])
-    if len(rows)!=1 or rows[0].gateway.code!="paystack" or not rows[0].webhook_verified or rows[0].metadata.get("payment_mode")!="live":
+    if len(rows)!=1 or rows[0].gateway.code not in ("paystack","flutterwave","monnify") or not rows[0].webhook_verified or rows[0].metadata.get("payment_mode")!="live":
         raise RegistrationRefused()
     require_verified_settlement(invoice,rows[0])
 

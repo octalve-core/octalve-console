@@ -206,3 +206,32 @@ class LiveReconciliationTests(TestCase):
             read.assert_called_once_with("dispute","fixture",{"transaction":"12345","perPage":50,"page":1})
         with patch("payments.refund_authority._read",return_value=[]):
             self.assertEqual(remote_disputes(original,"fixture"),[])
+
+    def test_alternative_collection_uses_same_signed_idempotent_ledger(self):
+        for code,event_type,remote_id in (("flutterwave","charge.completed","123456"),("monnify","SUCCESSFUL_TRANSACTION","MNFY|67|20240101|000001")):
+            with self.subTest(code=code):
+                self.intent.gateway.code=code
+                self.intent.gateway.save(update_fields=["code"])
+                self.event.event_type=event_type
+                self.event.payload={**self.event.payload,"remote_id":remote_id}
+                self.event.save(update_fields=["event_type","payload"])
+                proof=ConfirmedGatewayPayment(code,self.intent.reference,"NGN",Decimal("100"),remote_id)
+                # Deliberately return mismatched readback: the event must stay held.
+                mismatched=ConfirmedGatewayPayment(code,self.intent.reference,"NGN",Decimal("101"),remote_id)
+                with patch("payments.live_reconciliation.resolve_live_key",return_value="fixture"),patch("payments.live_binding.resolve_live_key",return_value="fixture"),patch("payments.settlement.verify_gateway_intent",return_value=mismatched):
+                    self.assertEqual(consume(self.event.pk),"held")
+                self.assertFalse(Transaction.objects.exists())
+        with patch("payments.live_reconciliation.resolve_live_key",return_value="fixture"),patch("payments.live_binding.resolve_live_key",return_value="fixture"),patch("payments.settlement.verify_gateway_intent",return_value=proof) as read:
+            self.assertEqual(consume(self.event.pk),"processed")
+            self.assertEqual(consume(self.event.pk),"processed")
+            read.assert_called_once()
+        self.assertEqual(Transaction.objects.filter(invoice=self.invoice).count(),1)
+
+    def test_monnify_signature_is_exact_body_hmac(self):
+        import hashlib,hmac
+        from .signatures import verify_webhook_signature
+        body=b'{"eventType":"SUCCESSFUL_TRANSACTION"}'
+        key="synthetic-signature-fixture"
+        signature=hmac.new(key.encode(),body,hashlib.sha512).hexdigest()
+        self.assertTrue(verify_webhook_signature("monnify",key,{"monnify-signature":signature},body))
+        self.assertFalse(verify_webhook_signature("monnify",key,{"monnify-signature":signature},body+b" "))

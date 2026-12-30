@@ -25,6 +25,7 @@ urlpatterns = [
     path('admin/test-lifecycle/', TestLifecycleAdminView.as_view(), name='test-lifecycle-admin'),
     path("admin/paystack-test-binding/", admin_paystack_test_binding, name="paystack-test-binding"),
     path("admin/paystack-live-binding/", admin_live_binding, name="paystack-live-binding"),
+    path("admin/live-binding/<str:gateway_code>/", admin_live_binding, name="gateway-live-binding"),
     path("live-reconciliation/cron/", LiveReconciliationCronView.as_view(), name="live-reconciliation-cron"),
     path('', include(router.urls)),
     path('checkout-options/', CheckoutOptionsView.as_view(), name='payment-checkout-options'),
