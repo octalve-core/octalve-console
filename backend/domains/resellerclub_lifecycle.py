@@ -23,20 +23,24 @@ OTP="registrar_protection_otp_v1"
 def managed(domain):
     entry=domain.metadata[KEY]
     grant=signing.loads(entry["grant"],salt=SALT)
-    if (not enabled() or domain.registrar!="resellerclub" or domain.management_kind!="registrar"
+    if (not enabled() or domain.registrar not in ("resellerclub","namecheap") or domain.management_kind!="registrar"
         or entry.get("state")!="confirmed" or domain.client_id!=grant["owner"]
         or domain.domain_name!=grant["domain"] or not domain.order_item_id
         or domain.order_item_id!=grant["item"] or domain.order_item.order_id!=grant["order"]
         or digest(domain.registrant_contact)!=grant["contact_digest"] or not domain.provider_domain_id):
         raise RegistrationRefused("Registrar ownership unavailable.")
     row,secret,adapter=connector(grant["route"])
-    if row.adapter_key!="resellerclub" or account_id(row)!=grant["account_id"]:
+    if row.adapter_key!=domain.registrar or account_id(row)!=grant["account_id"]:
         raise RegistrationRefused("Registrar binding changed.")
     return entry,grant,row,secret,adapter
 
 def read(domain,entry,adapter,*,include_secret=False):
-    proof=adapter.domain_details(domain.domain_name,order=domain.provider_domain_id,
-        customer=entry["rc_customer"],contact=entry["rc_contact"],include_secret=include_secret)
+    if domain.registrar=="namecheap":
+        if include_secret: raise RegistrationRefused()
+        proof=adapter.domain_details(domain.domain_name,domain.provider_domain_id,domain.registrant_contact)
+    else:
+        proof=adapter.domain_details(domain.domain_name,order=domain.provider_domain_id,
+            customer=entry["rc_customer"],contact=entry["rc_contact"],include_secret=include_secret)
     if (not proof or parse_datetime(proof["registered_at"])!=domain.registration_date
         or proof.get("registrant_email")!=domain.registrant_contact["email"]
         or proof.get("auto_renew") is not False or proof.get("premium") is not False):
@@ -47,7 +51,7 @@ def local_status(proof):
     if proof["status"]=="Active":
         return "active" if parse_datetime(proof["expires_at"])>timezone.now() else "expired"
     if proof["status"]=="Pending Verification": return "pending"
-    if proof["status"] in ("Deleted","Archived","Pending Delete Restorable"): return "expired"
+    if proof["status"] in ("Deleted","Archived","Pending Delete Restorable","Expired"): return "expired"
     return "suspended"
 
 @sensitive_variables("proof","secret")
@@ -78,7 +82,7 @@ def reconcile(domain):
             done=(pending_protection.get("operation")=="transfer-lock" and locks and locks["transferLock"] is pending_protection.get("enabled")) or (pending_protection.get("operation")=="change-auth-code" and constant_time_compare(salted_hmac("octalve.epp.confirm."+pending_protection["nonce"],proof.get("auth_code",""),algorithm="sha256").hexdigest(),pending_protection.get("digest","")))
             if done: locked.metadata[PROTECTION]={"state":"confirmed","operation":pending_protection["operation"],"confirmed_at":timezone.now().isoformat()}
         locked.save(update_fields=["metadata","status","is_active","expiry_date","next_due_date","updated_at"])
-        if domain.status!="expired" and locked.status=="expired" and locked.expiry_date and locked.expiry_date<=timezone.now() and proof["status"] in ("Deleted","Archived","Pending Delete Restorable"):
+        if domain.status!="expired" and locked.status=="expired" and locked.expiry_date and locked.expiry_date<=timezone.now() and proof["status"] in ("Deleted","Archived","Pending Delete Restorable","Expired"):
             from audit.models import AuditLog
             from settings_registry.mail_events import queue_domain_expired
             AuditLog.objects.create(actor=None,action="domain_expiry_verified",entity_type="Domain",entity_id=str(locked.pk),
@@ -121,6 +125,7 @@ def handle(request,domain):
                 locked.auto_renew=data["enabled"];locked.save(update_fields=["auto_renew","updated_at"])
                 AuditLog.objects.create(actor=request.user,action="domain_renewal_preference",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"enabled":locked.auto_renew})
             return Response({"auto_renew":locked.auto_renew},headers=HEADERS)
+        if domain.registrar=="namecheap" and op!="nameservers": raise RegistrationRefused()
         if op in ("request-otp","transfer-lock","change-auth-code","lock-status"):
             from .registrar_protection import perform
             return Response(perform(request.user,domain,entry,grant,row,secret,adapter,data),headers=HEADERS)
@@ -135,7 +140,8 @@ def handle(request,domain):
                 raise RegistrationRefused()
             if not adapter.resend_verification(domain.provider_domain_id): raise RegistrationRefused()
             return Response({"state":"requested"},headers=HEADERS)
-        adapter.otp_fields(otp)
+        if domain.registrar=="resellerclub": adapter.otp_fields(otp)
+        elif otp: raise RegistrationRefused()
         desired=nameservers(data["nameservers"])
         if proof["status"]!="Active": raise RegistrationRefused()
         if set(desired)==set(proof["nameservers"]): return Response({"state":"confirmed"},headers=HEADERS)
@@ -149,7 +155,10 @@ def handle(request,domain):
             locked.save(update_fields=["metadata","updated_at"])
             AuditLog.objects.create(actor=request.user,action="domain_nameservers_reserved",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"nameservers":desired})
         if load(grant["route"])[1]==secret:
-            adapter.change_nameservers(domain.provider_domain_id,desired,otp)
+            if domain.registrar=="namecheap":
+                adapter.change_nameservers(domain.domain_name,desired)
+            else:
+                adapter.change_nameservers(domain.provider_domain_id,desired,otp)
         return Response({"state":"uncertain"},status=202,headers=HEADERS)
     except (RegistrationRefused,ResellerClubUnavailable,VaultUnavailable,DatabaseError,KeyError,ValueError,TypeError,signing.BadSignature,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):
         raise ValidationError("Registrar operation unavailable or requires independent reconciliation. Do not repeat uncertain changes.") from None

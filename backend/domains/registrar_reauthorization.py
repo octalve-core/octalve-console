@@ -36,7 +36,7 @@ def reauthorize(user,connection_id,public_id):
     new={**old,"credential_version":row.current_version}
     current,secret,adapter=connector(new)
     if current.pk!=row.pk:raise RegistrationRefused()
-    if row.adapter_key=="resellerclub":
+    if row.adapter_key in ("resellerclub","namecheap"):
         proof=read(domain,entry,adapter)
     elif row.adapter_key=="cloudflare-registrar-live":
         proof=adapter.live_registration_readback(domain.domain_name)

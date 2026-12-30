@@ -41,7 +41,7 @@ SCOPES = ("domains", "hosting")
 IMPORT_SALT = "domains.supplier-price-import.v1"
 CATALOGUE_LIMIT = 500
 INVENTORY_ONLY_ADAPTERS = ("namecheap", "opensrs", *sorted(MODERN_ADAPTERS))
-IMPORT_ADAPTERS = tuple(LIVE_AVAILABILITY_ADAPTERS) + INVENTORY_ONLY_ADAPTERS
+IMPORT_ADAPTERS = tuple(dict.fromkeys((*LIVE_AVAILABILITY_ADAPTERS, *INVENTORY_ONLY_ADAPTERS)))
 
 
 def read_rule(scope, *, lock=False):
@@ -195,8 +195,15 @@ def fresh_publication_quote(actor, connection_id, tld):
         if not ready():
             raise VaultUnavailable()
         domain = standard_pricing_candidate(tld, row.adapter_key)
-        currency, prepared = _supplier_costs(row, {tld: {"domain":domain, "expected_revision":0}})
-        _, _, costs = prepared[0]
+        if row.adapter_key=="namecheap":
+            proof = LIVE_AVAILABILITY_ADAPTERS["namecheap"](row,{"api_key":pricing_token(row)},domain)
+            if proof.get("registrable") is not True:
+                raise ProviderReadbackFailed()
+            currency=proof["currency"]
+            costs={op: _publication_number(proof[op+"_cost"],"supplier cost") for op in ("registration","renewal")}
+        else:
+            currency, prepared = _supplier_costs(row, {tld: {"domain":domain, "expected_revision":0}})
+            _, _, costs = prepared[0]
         terms = [1]
         if row.adapter_key == "cloudflare-registrar-live":
             try:
@@ -341,7 +348,7 @@ def bulk_tld_import(request):
         checked_at = timezone.now().isoformat()
         if action == "preview":
             result = [[tld,item,{k:str(v) for k,v in costs.items()}] for tld,item,costs in prepared]
-            if len(prepared) == 1 and row.adapter_key in LIVE_AVAILABILITY_ADAPTERS:
+            if len(prepared) == 1 and row.adapter_key in LIVE_AVAILABILITY_ADAPTERS and row.adapter_key!="namecheap":
                 tld, _, costs = prepared[0]
                 publication_quote = signing.dumps({
                     "actor_id": str(request.user.pk), "connection_id": str(row.pk),
