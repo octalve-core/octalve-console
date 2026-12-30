@@ -22,7 +22,12 @@ def _resellerclub_check(connection,credentials,domain):
     from providers.resellerclub_live import ResellerClub
     return ResellerClub(connection.public_settings["reseller_id"],credentials["api_key"],"live").live_domain_check(domain)
 
-LIVE_AVAILABILITY_ADAPTERS = {"cloudflare-registrar-live": _cloudflare_check,"resellerclub":_resellerclub_check}
+def _namecheap_check(connection, credentials, domain):
+    from providers.namecheap_live import Namecheap
+    return Namecheap(connection.public_settings, credentials["api_key"]).live_domain_check(domain)
+
+
+LIVE_AVAILABILITY_ADAPTERS = {"cloudflare-registrar-live": _cloudflare_check,"resellerclub":_resellerclub_check,"namecheap":_namecheap_check}
 
 
 def query_published_registrar(route, domain):

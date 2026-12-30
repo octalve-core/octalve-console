@@ -101,6 +101,9 @@ def accept_cart(user,token,contact,checkout_id):
         if g["owner"]!=user.pk or g["operation"]!="register" or not valid_years(g["years"]) or str(retail_for(p,"register",g["years"]))!=g["retail"] or p.metadata.get("published_registrar")!=g["route"] or p.metadata.get("published_registrar_cost_v1")!=g["cost"]:raise RegistrationRefused()
         row,_=load(g["route"])
         require_domain(g["domain"],row.adapter_key)
+        if row.adapter_key=="namecheap":
+            from providers.namecheap_live import validate_contact as validate_namecheap_contact
+            validate_namecheap_contact(contact)
         if g["years"]!=1 and row.adapter_key!="cloudflare-registrar-live":raise RegistrationRefused()
         if p.is_premium or p.local_presence_required or p.requires_id_protection or p.requires_dnssec: raise RegistrationRefused()
         if "nameservers" in g:selected_nameservers(row,g["nameservers"])

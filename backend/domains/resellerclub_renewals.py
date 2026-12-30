@@ -132,16 +132,29 @@ def advance(invoice_id):
             if expiry!=domain.expiry_date or proof["status"]!="Active" or expiry<=timezone.now(): return "held"
             price,cost,supplier=price_for(domain,{"route":grant["route"]},adapter)
             if cost!=grant["cost"] or Decimal(supplier)>Decimal(grant["supplier_amount"]): return "held"
+            if domain.registrar=="namecheap" and adapter.balance(cost["currency"])<Decimal(supplier): return "held"
             with transaction.atomic():
                 inv=Invoice.objects.select_for_update().get(pk=invoice_id)
                 locked,current,g,_,_,s,_=contract(inv,lock=True);paid(inv,lock=True)
                 if current!=entry or g!=grant or s!=secret: raise RegistrationRefused()
-                locked.metadata={**locked.metadata,RENEW:{**entry,"state":"uncertain","reserved_at":timezone.now().isoformat()}}
+                reserved={**entry,"state":"uncertain","reserved_at":timezone.now().isoformat()}
+                locked.metadata={**locked.metadata,RENEW:reserved}
                 locked.save(update_fields=["metadata","updated_at"])
                 AuditLog.objects.create(actor=None,action="domain_renewal_reserved",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"invoice":invoice_id})
             if load(grant["route"])[1]==secret:
-                adapter.renew(domain.provider_domain_id,int(expiry.timestamp()))
+                if domain.registrar=="namecheap":
+                    receipt=adapter.renew(domain.domain_name,domain.provider_domain_id,grant["supplier_amount"])
+                    with transaction.atomic():
+                        inv=Invoice.objects.select_for_update().get(pk=invoice_id)
+                        locked,current,g,_,_,s,_=contract(inv,lock=True);paid(inv,lock=True)
+                        if current!=reserved or g!=grant or s!=secret: raise RegistrationRefused()
+                        locked.metadata={**locked.metadata,RENEW:{**reserved,"namecheap_receipt":receipt}}
+                        locked.save(update_fields=["metadata","updated_at"])
+                        AuditLog.objects.create(actor=None,action="namecheap_renewal_receipt",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details=receipt)
+                else:
+                    adapter.renew(domain.provider_domain_id,int(expiry.timestamp()))
             return "processed"
+        if domain.registrar=="namecheap" and not entry.get("namecheap_receipt"): return "held"
         if entry["state"]!="uncertain" or proof["status"]!="Active" or not domain.expiry_date+relativedelta(years=1)-timedelta(days=1)<=expiry<=domain.expiry_date+relativedelta(years=1)+timedelta(days=1):
             return "held"
         with transaction.atomic():
@@ -170,7 +183,7 @@ def run_due():
 
 def run_due_invoice():
     if not enabled():return None
-    domain=Domain.objects.filter(registrar="resellerclub",status="active",auto_renew=True,expiry_date__gt=timezone.now(),
+    domain=Domain.objects.filter(registrar__in=("resellerclub","namecheap"),status="active",auto_renew=True,expiry_date__gt=timezone.now(),
         expiry_date__lte=timezone.now()+timedelta(days=30),metadata__live_domain_registration_v1__state="confirmed").exclude(
             metadata__registrar_renewal_v1__state__in=("queued","uncertain")).filter(
             Q(metadata__renewal_retry_after__isnull=True)|Q(metadata__renewal_retry_after__lte=timezone.now().isoformat())).order_by("expiry_date","pk").first()

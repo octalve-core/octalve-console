@@ -20,6 +20,8 @@ from .hosting_runtime import qualified_vault
 from .cloudflare_int01 import CloudflareINT01,FixedCloudflareTransport,CloudflareINT01Denied
 from .resellerclub_live import ResellerClub,nameservers,ResellerClubUnavailable
 from .registrar_names import STANDARD_TLDS
+from .namecheap_live import Namecheap, TLDS as NAMECHEAP_TLDS
+from .connection_verification import ProviderReadbackFailed
 
 ACTION="registrar_live_registration_policy_v1"
 
@@ -37,11 +39,11 @@ def mac(payload,key):
         hashlib.sha256).hexdigest()
 
 def token(row):
-    if row.state!="draft" or row.adapter_key not in ("cloudflare-registrar-live","resellerclub") or row.environment!="live":
+    if row.state!="draft" or row.adapter_key not in ("cloudflare-registrar-live","resellerclub","namecheap") or row.environment!="live":
         raise VaultUnavailable()
     verify_chain(row)
     version=IntegrationCredentialVersion.objects.get(connection=row,version=row.current_version,revoked_at__isnull=True)
-    return unseal_version(version)["api_key" if row.adapter_key=="resellerclub" else "api_token"]
+    return unseal_version(version)["api_key" if row.adapter_key in ("resellerclub","namecheap") else "api_token"]
 
 def policy(row):
     grant=AuditLog.objects.filter(action=ACTION,entity_type="IntegrationConnection",entity_id=str(row.pk)).order_by("-pk").first()
@@ -51,7 +53,7 @@ def policy(row):
         payload=grant.details["payload"]
         _,keys=audit_keyring()
         expected={**identity(row),"registration":True,"dedicated_account":True}
-        if row.adapter_key=="resellerclub":
+        if row.adapter_key in ("resellerclub","namecheap"):
             expected["nameservers"]=nameservers(payload.get("nameservers"))
         if payload==expected and hmac.compare_digest(grant.details["mac"],mac(payload,keys[grant.details["key_id"]])):
             return payload
@@ -75,28 +77,31 @@ def load(route):
 @throttle_classes([VaultMutationThrottle])
 def configure(request,connection_id):
     assert_admin(request.user)
-    row=IntegrationConnection.objects.filter(pk=connection_id,state="draft",adapter_key__in=("cloudflare-registrar-live","resellerclub"),environment="live").first()
+    row=IntegrationConnection.objects.filter(pk=connection_id,state="draft",adapter_key__in=("cloudflare-registrar-live","resellerclub","namecheap"),environment="live").first()
     if not row:
         raise ValidationError("Live registrar connection unavailable.")
     headers={"Cache-Control":"private, no-store"}
     if request.method=="GET":
         return Response({"available":ready(),"registration_enabled":bool(ready() and approved(row)),
-            "supported_tlds":["."+t for t in STANDARD_TLDS] if row.adapter_key=="resellerclub" else [".com",".net"],"manual_renewal":bool(row.adapter_key=="resellerclub" and ready() and approved(row)),"custom_nameservers":bool(row.adapter_key=="resellerclub" and ready() and approved(row)),
+            "supported_tlds":["."+t for t in (STANDARD_TLDS if row.adapter_key=="resellerclub" else NAMECHEAP_TLDS if row.adapter_key=="namecheap" else ("com","net"))],"manual_renewal":bool(row.adapter_key in ("resellerclub","namecheap") and ready() and approved(row)),"custom_nameservers":bool(row.adapter_key in ("resellerclub","namecheap") and ready() and approved(row)),
             "contact_updates":False,"transfer_execution":bool(row.adapter_key=="resellerclub" and ready() and approved(row))},headers=headers)
     data=request.data
     fields={"confirm_password","totp_code","registration","dedicated_account"}
-    if row.adapter_key=="resellerclub": fields.add("nameservers")
+    if row.adapter_key in ("resellerclub","namecheap"): fields.add("nameservers")
     if not ready() or not isinstance(data,dict) or set(data)!=fields or type(data["registration"]) is not bool or data["dedicated_account"] is not True:
         raise ValidationError("Confirm the dedicated registrar account and registration policy.")
     check_mutation(request.user,data["confirm_password"],data["totp_code"])
     expected=identity(row)
     try:
-        ns=nameservers(data["nameservers"]) if row.adapter_key=="resellerclub" else None
+        ns=nameservers(data["nameservers"]) if row.adapter_key in ("resellerclub","namecheap") else None
         if data["registration"]:
             secret=token(row)
             if row.adapter_key=="resellerclub":
                 from .resellerclub_sandbox import verify_credentials
                 verify_credentials(row.public_settings["reseller_id"],secret,"live")
+            elif row.adapter_key=="namecheap":
+                if Namecheap(row.public_settings,secret).balance("USD")<=0:
+                    raise ProviderReadbackFailed()
             else:
                 CloudflareINT01(row.public_settings["account_id"],FixedCloudflareTransport(secret)).live_domain_check("example.com")
         with transaction.atomic():
@@ -109,6 +114,6 @@ def configure(request,connection_id):
             active,keys=audit_keyring()
             AuditLog.objects.create(actor=request.user,action=ACTION,entity_type="IntegrationConnection",entity_id=str(row.pk),
                 entity_name="Live registrar execution policy",details={"payload":payload,"key_id":active,"mac":mac(payload,keys[active])})
-    except (CloudflareINT01Denied,ResellerClubUnavailable,VaultUnavailable,DatabaseError,KeyError,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):
+    except (CloudflareINT01Denied,ResellerClubUnavailable,ProviderReadbackFailed,VaultUnavailable,DatabaseError,KeyError,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):
         raise ValidationError("Registrar policy could not be verified.") from None
     return Response({"registration_enabled":data["registration"]},headers=headers)
