@@ -1,4 +1,5 @@
 "use client";
+import {AuthenticatorInput} from "@/components/design-system/CredentialFields";
 import {useEffect,useState} from "react";
 import {api} from "@/lib/api/client";
 type Policy={enabled:boolean;invoice_lead_days:number;reminder_days:number;tax_mode:string;tax_rate:string};
@@ -17,7 +18,7 @@ function RenewalPolicyEditor(){
  <label>Tax treatment<select className="block w-full border rounded p-2" value={policy.tax_mode} onChange={e=>setPolicy({...policy,tax_mode:e.target.value})}><option value="exclusive">Exclusive</option><option value="inclusive">Inclusive</option></select></label>
  <label>Approved tax rate (%)<input className="block w-full border rounded p-2" type="number" min="0" max="30" step=".01" required value={policy.tax_rate} onChange={e=>setPolicy({...policy,tax_rate:e.target.value})}/></label>
  <label>Confirm password<input className="block w-full border rounded p-2" type="password" autoComplete="current-password" required value={confirmation.confirm_password} onChange={e=>setConfirmation({...confirmation,confirm_password:e.target.value})}/></label>
- <label>Authenticator code<input className="block w-full border rounded p-2" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={confirmation.totp_code} onChange={e=>setConfirmation({...confirmation,totp_code:e.target.value})}/></label>
+ <AuthenticatorInput name="totp_code" value={confirmation.totp_code} onValueChange={code=>setConfirmation(old=>({...old,totp_code:code}))}/>
  <button className="rounded bg-slate-900 text-white p-2 disabled:opacity-50" type="submit">{busy?"Approving…":"Approve policy"}</button>
  </fieldset></form><p role="status" className="text-sm">{status}</p></section>
 }
@@ -32,7 +33,7 @@ function LifecyclePolicyEditor(){
  <label className="block text-sm">Grace period (days)<input name="grace" type="number" min={1} max={30} defaultValue={state.policy?.grace_days??3} required className="mt-1 block w-full rounded border border-console-line p-2"/></label>
  <label className="flex gap-2 text-sm"><input name="restore" type="checkbox" defaultChecked={state.policy?.restore_enabled??false}/>Restore after verified renewal</label>
  <label className="block text-sm">Current password<input name="password" type="password" autoComplete="current-password" required className="mt-1 block w-full rounded border border-console-line p-2"/></label>
- <label className="block text-sm">Authenticator code<input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required className="mt-1 block w-full rounded border border-console-line p-2"/></label>
+ <AuthenticatorInput name="totp" label="Authenticator code"/>
  <button disabled={busy} className="min-h-11 rounded bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50">{busy?"Approving…":"Approve lifecycle policy"}</button>
  </form>}
  {notice&&<p role="status" className="text-sm">{notice}</p>}</section>
@@ -49,7 +50,7 @@ function CancellationPolicyEditor(){
  const field="mt-1 block w-full rounded border border-console-line p-2";
  return <section className="rounded-xl border border-console-line bg-white p-5 space-y-3 xl:col-span-2">
  <h2 className="font-medium">Cancellation and retention</h2><p className="text-sm text-console-muted">Keep customer access through the paid term. Permanent deletion stays separately disabled unless approved. An administrator must confirm a recoverable offsite backup and the exact domain after retention.</p>
- {!state?.available?<p className="text-sm text-console-muted">Cancellation release not enabled.</p>:<form key={mode} className="space-y-3" onSubmit={async e=>{e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form);const common={action:mode,confirm_password:String(f.get("password")||""),totp_code:String(f.get("totp")||"")};const selected=state.pending.find(x=>String(x.pk)===requestId);if(mode==="approve"&&!selected)return;const payload=mode==="policy"?{...common,policy:{enabled:f.get("enabled")==="on",retention_days:Number(f.get("retention")),termination_enabled:f.get("termination")==="on"}}:mode==="approve"?{...common,service_id:selected?.service_id,request_id:Number(requestId)}:{...common,service_id:Number(serviceId),confirmed_domain:String(f.get("domain")||""),backup_reference:String(f.get("backup")||"")};setBusy(true);setNotice("");try{await api.post("/services/cancellation-policy/",payload);setNotice("Approval recorded. Supplier state will be independently reconciled by the worker.");await refresh()}catch{setNotice("Approval refused. Check paid invoices, retention, notice, supplier authorization and authenticator.")}finally{for(const name of ["password","totp"]){const input=form.elements.namedItem(name);if(input instanceof HTMLInputElement)input.value=""}setBusy(false)}}}>
+ {!state?.available?<p className="text-sm text-console-muted">Cancellation release not enabled.</p>:<form key={mode} className="space-y-3" onSubmit={async e=>{e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form);const common={action:mode,confirm_password:String(f.get("password")||""),totp_code:String(f.get("totp")||"")};const selected=state.pending.find(x=>String(x.pk)===requestId);if(mode==="approve"&&!selected)return;const payload=mode==="policy"?{...common,policy:{enabled:f.get("enabled")==="on",retention_days:Number(f.get("retention")),termination_enabled:f.get("termination")==="on"}}:mode==="approve"?{...common,service_id:selected?.service_id,request_id:Number(requestId)}:{...common,service_id:Number(serviceId),confirmed_domain:String(f.get("domain")||""),backup_reference:String(f.get("backup")||"")};setBusy(true);setNotice("");try{await api.post("/services/cancellation-policy/",payload);setNotice("Approval recorded. Supplier state will be independently reconciled by the worker.");await refresh()}catch{setNotice("Approval refused. Check paid invoices, retention, notice, supplier authorization and authenticator.")}finally{form.reset();setBusy(false)}}}>
  <label className="block text-sm">Action<select value={mode} onChange={e=>setMode(e.target.value as typeof mode)} className={field}><option value="policy">Configure retention policy</option><option value="approve">Approve customer cancellation</option><option value="terminate">Authorize permanent removal</option></select></label>
  {mode==="policy"?<>
  <label className="flex gap-2 text-sm"><input name="enabled" type="checkbox" defaultChecked={state.policy?.enabled??false}/>Enable paid-term cancellation</label>
@@ -61,7 +62,7 @@ function CancellationPolicyEditor(){
  <label className="block text-sm">Verified offsite restore-test reference<input name="backup" required minLength={8} maxLength={100} className={field}/></label>
  <label className="flex gap-2 text-sm"><input type="checkbox" required/>I have independently verified a recoverable offsite backup, retention and customer notice. This action can permanently remove hosting data.</label>
  </>}
- <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Current password<input name="password" type="password" autoComplete="current-password" required className={field}/></label><label className="text-sm">Authenticator code<input name="totp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required className={field}/></label></div>
+ <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Current password<input name="password" type="password" autoComplete="current-password" required className={field}/></label><AuthenticatorInput name="totp" label="Authenticator code"/></div>
  <button disabled={busy||(mode==="approve"&&!requestId)||(mode==="terminate"&&!serviceId)} type="submit" className="min-h-11 rounded bg-console-primary px-4 text-sm font-medium text-white disabled:opacity-50">{busy?"Approving…":"Confirm approval"}</button>
  </form>}{notice&&<p role="status" className="text-sm">{notice}</p>}</section>
 }

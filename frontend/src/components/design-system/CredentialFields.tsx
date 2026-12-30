@@ -29,12 +29,14 @@ export function CredentialInput({label,help,className,...props}:SecretProps){
 }
 
 /** One accessible native input, two visual groups. FormData always has six raw digits. */
-export function AuthenticatorInput({name,label="Authenticator code"}:{name:string;label?:string}){
+export function AuthenticatorInput({name,label="Authenticator code",value,onValueChange}:{name:string;label?:string;value?:string;onValueChange?:(value:string)=>void}){
  const id=useId(),input=useRef<HTMLInputElement>(null);
- const [digits,setDigits]=useState(""),[focused,setFocused]=useState(false),[caret,setCaret]=useState(0);
+ const [local,setLocal]=useState(""),[focused,setFocused]=useState(false),[caret,setCaret]=useState(0);
+ const digits=value??local;
+ const setDigits=(next:string)=>{setLocal(next);onValueChange?.(next);};
  useEffect(()=>{
   const form=input.current?.form;
-  const clear=()=>{setDigits("");setCaret(0);};
+  const clear=()=>{setLocal("");setCaret(0);};
   form?.addEventListener("reset",clear);
   return()=>form?.removeEventListener("reset",clear);
  },[]);

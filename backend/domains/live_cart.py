@@ -17,9 +17,10 @@ from providers.registrar_live_policy import load
 from providers.connection_vault import VaultUnavailable
 from providers.connection_models import IntegrationConnection,IntegrationCredentialVersion
 from providers.cloudflare_int01 import CloudflareINT01Denied
+from providers.resellerclub_live import ResellerClubUnavailable
 from providers.registrar_names import require_standard_domain as require_domain
 from .models import Domain,TLDPricing
-from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused,valid_years,retail_for
+from .live_registration import KEY,SALT,HEADERS,quote,validate_contact,account_id,digest,enabled,RegistrationRefused,valid_years,retail_for,selected_nameservers
 from .combined_cart import services_for
 from .pilot import DomainPurchaseThrottle
 
@@ -49,9 +50,9 @@ def validate_selection(names,services):
     selections={}
     for item in names:
         if isinstance(item,str):
-            name,years=item,1
-        elif isinstance(item,dict) and set(item)=={"domain","years"}:
-            name,years=item["domain"],item["years"]
+            name,years,ns=item,1,None
+        elif isinstance(item,dict) and {"domain","years"}<=set(item)<={"domain","years","nameservers"}:
+            name,years,ns=item["domain"],item["years"],item.get("nameservers")
         else:
             raise RegistrationRefused()
         if not valid_years(years):
@@ -59,15 +60,15 @@ def validate_selection(names,services):
         name=require_domain(name)
         if name in selections:
             raise RegistrationRefused()
-        selections[name]=years
-    names=sorted(selections.items())
+        selections[name]=(years,ns)
+    names=[(name,*selection) for name,selection in sorted(selections.items())]
     if any(not isinstance(i,dict) or set(i)!={"plan_id","offer_revision","cycle_key","domain_name","quantity"} for i in services):
         raise RegistrationRefused()
     return names
 
 def quote_cart(user,names,services):
     names=validate_selection(names,services)
-    grants=[signing.loads(quote(user,name,years=years)["quote"],salt=SALT) for name,years in names]
+    grants=[signing.loads(quote(user,name,years=years,**({"nameservers":ns} if ns is not None else {}))["quote"],salt=SALT) for name,years,ns in names]
     with transaction.atomic():
         items=services_for(services);require_hosting_domains(items);snaps=service_snapshot(items)
     lines=[{"name":g["domain"],"amount":g["retail"],"kind":"domain","period":f"{g['years']} year"+("s" if g["years"]!=1 else "")} for g in grants]+[
@@ -91,8 +92,8 @@ def accept_cart(user,token,contact,checkout_id):
         if prior.metadata[CART]["basket_digest"]!=digest(basket) or prior.metadata[CART]["contact_digest"]!=digest(contact):raise RegistrationRefused()
         inv=prior.invoices.get()
         return {"invoice_public_id":str(inv.public_id)}
-    selections=validate_selection([{"domain":g["domain"],"years":g["years"]} for g in basket["domains"]],basket["services"])
-    names=[name for name,_ in selections]
+    selections=validate_selection([{"domain":g["domain"],"years":g["years"],**({"nameservers":g["nameservers"]} if "nameservers" in g else {})} for g in basket["domains"]],basket["services"])
+    names=[name for name,_,_ in selections]
     rates={p.tld:p for p in TLDPricing.objects.select_for_update().filter(tld__in=sorted({'.'+n.rsplit('.',1)[1] for n in names}),status="active").order_by("tld")}
     rows=[]
     for g in basket["domains"]:
@@ -102,6 +103,7 @@ def accept_cart(user,token,contact,checkout_id):
         require_domain(g["domain"],row.adapter_key)
         if g["years"]!=1 and row.adapter_key!="cloudflare-registrar-live":raise RegistrationRefused()
         if p.is_premium or p.local_presence_required or p.requires_id_protection or p.requires_dnssec: raise RegistrationRefused()
+        if "nameservers" in g:selected_nameservers(row,g["nameservers"])
         rows.append((g,p,row))
     if Domain.objects.filter(domain_name__in=names).exists():raise RegistrationRefused("Resume the existing domain invoice.")
     items=services_for(basket["services"]);require_hosting_domains(items);snaps=service_snapshot(items)
@@ -184,6 +186,6 @@ def checkout(request):
         if set(data)=={"quote","contact","checkout_id","consent"} and data["consent"] is True:
             return Response(accept_cart(request.user,data["quote"],data["contact"],data["checkout_id"]),status=201,headers=HEADERS)
         raise RegistrationRefused()
-    except (RegistrationRefused,CloudflareINT01Denied,VaultUnavailable,DjangoValidationError,DatabaseError,KeyError,TypeError,ValueError,ArithmeticError,signing.BadSignature,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist,TLDPricing.DoesNotExist):
+    except (RegistrationRefused,ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DjangoValidationError,DatabaseError,KeyError,TypeError,ValueError,ArithmeticError,signing.BadSignature,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist,TLDPricing.DoesNotExist):
         raise ValidationError("Live cart is unavailable or changed. No new payment was initiated.") from None
 

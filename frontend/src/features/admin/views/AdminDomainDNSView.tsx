@@ -1,4 +1,5 @@
 "use client";
+import {AuthenticatorInput} from "@/components/design-system/CredentialFields";
 
 import Link from "next/link";
 import {useParams} from "next/navigation";
@@ -203,10 +204,6 @@ function SecurityConfirmation(){
       <input name="password" type="password" autoComplete="off" required
         className="mt-2 min-h-11 w-full rounded-lg border border-console-line px-3"/>
     </label>
-    <label className="block text-sm font-medium text-console-ink">Fresh six-digit authenticator code
-      <input name="totp" type="text" inputMode="numeric" pattern="[0-9]{6}"
-        maxLength={6} autoComplete="one-time-code" required
-        className="mt-2 min-h-11 w-full rounded-lg border border-console-line px-3"/>
-    </label>
+    <AuthenticatorInput name="totp" label="Fresh six-digit authenticator code"/>
   </>;
 }
