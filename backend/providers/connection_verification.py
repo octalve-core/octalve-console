@@ -105,7 +105,8 @@ def paystack_readback(secret_key, environment, *, session_factory=None):
 @throttle_classes([VaultMutationThrottle])
 def verify_connection(request,connection_id):
     assert_admin(request.user)
-    if set(request.data)!={"confirm_password","totp_code"}:
+    probe = "registry_domain" in request.data
+    if set(request.data) - {"registry_domain"} != {"confirm_password","totp_code"}:
         raise ValidationError({"detail":"Only password and authenticator code are accepted."})
     # This is not an alternate secret-entry path. It works only with
     # independently qualified encrypted database storage and key custody.
@@ -120,6 +121,8 @@ def verify_connection(request,connection_id):
         row=IntegrationConnection.objects.get(pk=connection_id,state="draft")
     except IntegrationConnection.DoesNotExist:
         return Response({"detail":"Connection draft not found."},status=404)
+    if probe and (row.adapter_key != "nira" or not isinstance(request.data["registry_domain"], str)):
+        raise ValidationError("Registry checks require a NiRA connection and a .ng name.")
     if row.adapter_key not in READBACK_ADAPTERS:
         return Response({"detail":"A certified read-only verification adapter is not yet available."},status=409)
     try:
@@ -162,7 +165,8 @@ def verify_connection(request,connection_id):
             proof = verify_registrar_access(row.adapter_key, row.public_settings, secrets["api_key"], row.environment)
         elif row.adapter_key == "nira":
             from .nira_epp import verify_access
-            proof = verify_access(row.public_settings, secrets, row.environment)
+            proof = verify_access(row.public_settings, secrets, row.environment,
+                                  **({"domain":request.data["registry_domain"]} if probe else {}))
         elif row.adapter_key in ("spaceship", "dynadot"):
             from .modern_registrar_inventory import verify_access
             proof = verify_access(row.adapter_key, secrets, row.environment)

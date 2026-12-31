@@ -174,3 +174,14 @@ class CollectionFeeTests(SimpleTestCase):
             self.assertEqual(collection_fee(gateway, gross, {field: value}), Decimal("325.00"))
             for invalid in (None, True, "-1", -1, "NaN", 99999999, "124.001"):
                 self.assertIsNone(collection_fee(gateway, gross, {field: invalid}))
+
+    def test_payout_rejects_another_reference_and_duplicate_or_partial_transaction(self):
+        from payments.payouts import match_line
+        t = SimpleNamespace(provider_reference="120", reference="fixture", amount=Decimal("100"), currency="NGN")
+        row = {"tx_ref":"fixture", "id":120, "currency":"NGN", "charged_amount":100, "settlement_amount":"98.25",
+               "status":"successful"}
+        self.assertEqual(match_line(t, [row], False), Decimal("1.75"))
+        for rows in ([row,row], [{**row,"id":121}], [{**row,"tx_ref":"another"}],
+                     [{**row,"status":"pending"}], [{**row,"charged_amount":99}], [{**row,"currency":"USD"}]):
+            with self.assertRaises(ValueError):
+                match_line(t, rows, False)

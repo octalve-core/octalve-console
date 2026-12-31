@@ -133,7 +133,7 @@ def advance(invoice_id):
             if expiry!=domain.expiry_date or proof["status"]!="Active" or expiry<=timezone.now(): return "held"
             price,cost,supplier=price_for(domain,{"route":grant["route"]},adapter)
             if cost!=grant["cost"] or Decimal(supplier)>Decimal(grant["supplier_amount"]): return "held"
-            if domain.registrar in ASYNC_REGISTRARS and not adapter.funded(cost["currency"],supplier): return "held"
+            if domain.registrar in ASYNC_REGISTRARS and not adapter.purchase_allowed(cost["currency"],supplier): return "held"
             if domain.registrar=="namecheap" and adapter.balance(cost["currency"])<Decimal(supplier): return "held"
             with transaction.atomic():
                 inv=Invoice.objects.select_for_update().get(pk=invoice_id)

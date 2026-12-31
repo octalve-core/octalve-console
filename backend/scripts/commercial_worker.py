@@ -14,7 +14,7 @@ sys.path.insert(0,str(ROOT))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE","octalve_backend.settings")
 import django
 django.setup()
-from services.commercial_scheduler import CHANNEL,INTERVALS,enabled
+from services.commercial_scheduler import CHANNEL,INTERVALS,enabled,status
 from django.db import connection, DatabaseError
 from psycopg.conninfo import conninfo_to_dict
 
@@ -69,9 +69,22 @@ def preflight():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--preflight",action="store_true")
+    parser.add_argument("--health",action="store_true",help="Check durable lane heartbeats without running a job.")
     options=parser.parse_args()
     dsn=preflight()
     print("Commercial worker: "+("notification listener with recovery polling" if dsn else "recovery polling"),flush=True)
+    if options.health:
+        try:
+            rows=status()
+            stale=sorted(set(INTERVALS)-{row["lane"] for row in rows if row["healthy"]})
+        except DatabaseError:
+            raise SystemExit("Cannot read worker health.") from None
+        finally:
+            connection.close()
+        if stale:
+            raise SystemExit("Disabled, stale or failed worker lanes: "+", ".join(stale))
+        print("All commercial lanes have current heartbeats.",flush=True)
+        return
     if options.preflight:
         print("Commercial worker preflight passed; no supplier or payment calls performed.",flush=True)
         return

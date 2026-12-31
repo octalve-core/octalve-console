@@ -101,7 +101,7 @@ def run_due(limit=2):
                 balances = {"USD": str(Namecheap(row.public_settings, keys["api_key"]).balance("USD"))}
             else:
                 balances = dynadot_balances(keys)
-        except (VaultUnavailable, ProviderReadbackFailed, KeyError, ValueError, TypeError, IntegrationCredentialVersion.DoesNotExist):
+        except (VaultUnavailable, ProviderReadbackFailed, KeyError, ValueError, TypeError, ArithmeticError, IntegrationCredentialVersion.DoesNotExist):
             balances = None
         with transaction.atomic():
             current = IntegrationConnection.objects.select_for_update().filter(pk=row.pk,

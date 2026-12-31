@@ -65,15 +65,26 @@ function CloseExceptionForm(){
  return <form onSubmit={close} className="space-y-2 rounded border p-3"><h4 className="text-sm font-medium">Close reconciled case</h4><label className="block text-xs">Payment UUID<input name="payment" required className="block w-full rounded border p-2"/></label><CredentialInput label="Password" name="password" autoComplete="current-password" required className="block w-full rounded border p-2"/><AuthenticatorInput name="totp" label="Authenticator code"/><label className="flex gap-2 text-xs"><input name="confirm" type="checkbox" required/>Close only after independent reconciliation.</label><button disabled={busy} className="rounded border p-2 text-xs">Verify and close</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
 }
 type FinancialReview={payment:string;reference:string;closed:boolean;fulfillment_hold:boolean};
+type Payout={reference:string;gateway:string;currency:string;amount:string;fee:string|null;net:string|null;batch:string|null;state:string};
 function FinancialExceptionReview(){
+ const [payouts,setPayouts]=useState<Payout[]>([]);
  const [reviews,setReviews]=useState<FinancialReview[]>([]);
  const [rows,setRows]=useState<ExceptionCase[]|null>(null),[error,setError]=useState(false),[loading,setLoading]=useState(false),[requests,setRequests]=useState<RefundRequest[]>([]),[canRefund,setCanRefund]=useState(false),[canDispute,setCanDispute]=useState(false);
- async function refresh(){setLoading(true);setError(false);try{const r=await api.get<{cases:ExceptionCase[];requests:RefundRequest[];reviews:FinancialReview[];refund_execution_enabled:boolean;dispute_resolution_enabled:boolean}>("/payments/admin/financial-exceptions/");setRows(r.cases);setRequests(r.requests);setReviews(r.reviews);setCanRefund(r.refund_execution_enabled);setCanDispute(r.dispute_resolution_enabled)}catch{setError(true);setRows(null);setRequests([]);setReviews([]);setCanRefund(false);setCanDispute(false)}finally{setLoading(false)}}
+ async function refresh(){setLoading(true);setError(false);try{const r=await api.get<{payouts?:Payout[];cases:ExceptionCase[];requests:RefundRequest[];reviews:FinancialReview[];refund_execution_enabled:boolean;dispute_resolution_enabled:boolean}>("/payments/admin/financial-exceptions/");setRows(r.cases);setPayouts(r.payouts??[]);setRequests(r.requests);setReviews(r.reviews);setCanRefund(r.refund_execution_enabled);setCanDispute(r.dispute_resolution_enabled)}catch{setError(true);setRows(null);setPayouts([]);setRequests([]);setReviews([]);setCanRefund(false);setCanDispute(false)}finally{setLoading(false)}}
  return <section className="space-y-2 rounded-lg border border-console-line p-3">
   <h4 className="text-sm font-medium">Financial exception review</h4>
   <p className="text-xs text-console-muted">Verified refund, dispute and payment exception evidence. No money is moved from this view.</p>
   <button type="button" disabled={loading} onClick={()=>void refresh()} className="min-h-10 rounded-lg border border-console-line px-3 text-xs">{loading?"Loading…":"Load financial cases"}</button>
   {error?<p role="alert" className="text-xs text-rose-700">Review unavailable.</p>:null}
+  {payouts.length?<details className="rounded-lg border border-console-line p-3 text-xs">
+   <summary className="cursor-pointer font-medium">Recent gateway payouts ({payouts.length})</summary>
+   <p className="my-2 text-console-muted">Matched entries appear in the gateway’s payout records. Check bank credits separately.</p>
+   {payouts.map(p=><div key={p.reference} className="space-y-1 break-words border-t border-console-line py-2">
+    <p className="font-medium">{p.gateway} · {p.reference}</p>
+    <span className={p.state==="provider_matched"?"text-emerald-700":"text-amber-800"}>{p.state.replaceAll("_"," ")} {p.batch??""}</span>
+    <p className="tabular-nums">{p.currency} {p.amount} · Fee {p.fee??"pending"} · Net {p.net??"pending"}</p>
+   </div>)}
+  </details>:null}
   {canRefund?<><RefundRequestForm/><CloseExceptionForm/></>:null}
   {canDispute?<DisputeResponseForm/>:null}
   {reviews.map(x=><div key={x.payment} className="break-words rounded border border-console-line p-2 text-xs"><p>Payment {x.reference} · {x.closed?"Accounting review closed":"Review open"}</p><p className="font-mono select-all">{x.payment}</p><p>Fulfillment held</p></div>)}

@@ -10,7 +10,7 @@ import {removeFromCart} from "./cart-selections";
 
 const endpoint="/api/cloud/domains/live-registration/";
 type Readiness={available:boolean;invoice_public_id?:string;registration_terms?:number[];nameserver_options?:NameserverOptions};
-type Quote={quote:string;domain:string;amount:string;currency:string;years:number};
+type Quote={quote:string;privacy_required?:boolean;domain:string;amount:string;currency:string;years:number};
 const validId=(id:unknown):id is string=>typeof id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 export async function liveRegistrationReadiness(domain:string):Promise<Readiness>{
  const response=await fetch(endpoint+"?domain="+encodeURIComponent(domain),{cache:"no-store",signal:AbortSignal.timeout(15000)});
@@ -28,7 +28,7 @@ async function submit<T>(body:Record<string,unknown>):Promise<T>{
 }
 export function LiveDomainRegistration({domain,existingInvoice,registrationTerms=[1],nameserverOptions}:{domain:string;existingInvoice?:string;registrationTerms?:number[];nameserverOptions?:NameserverOptions}){
  const router=useRouter(),running=useRef(false);
- const [quote,setQuote]=useState<Quote>(),[busy,setBusy]=useState(false),[error,setError]=useState(""),[consent,setConsent]=useState(false);
+ const [quote,setQuote]=useState<Quote>(),[busy,setBusy]=useState(false),[error,setError]=useState(""),[consent,setConsent]=useState(false),[privacy,setPrivacy]=useState(false);
  const [nameservers,setNameservers]=useState<string>();
  const [years,setYears]=useState(1);
  const [operation,setOperation]=useState<"register"|"transfer">("register"),[authCode,setAuthCode]=useState("");
@@ -39,9 +39,9 @@ export function LiveDomainRegistration({domain,existingInvoice,registrationTerms
    if(action==="quote"){
     const result=await submit<Quote>({domain,operation,years,...(nameservers!==undefined?{nameservers:nameserverSelection(nameservers)}:{})});
     if(result.domain!==domain||result.currency!=="NGN"||result.years!==years||!/^\d+(?:\.\d{1,2})?$/.test(result.amount)||Number(result.amount)<=0||typeof result.quote!=="string")throw Error("Invalid quote");
-    setQuote(result);
-   }else if(quote&&consent){
-    const result=await submit<{invoice_public_id:string;domain:string}>({quote:quote.quote,contact,consent:true,...(operation==="transfer"?{auth_code:authCode}:{})});
+    setPrivacy(false);setConsent(false);setQuote(result);
+   }else if(quote&&consent&&(!quote.privacy_required||privacy)){
+    const result=await submit<{invoice_public_id:string;domain:string}>({quote:quote.quote,contact,consent:true,...(privacy?{privacy:true}:{}),...(operation==="transfer"?{auth_code:authCode}:{})});
     if(!validId(result.invoice_public_id)||result.domain!==domain)throw Error("Invoice mismatch");
     setAuthCode("");
     try{await removeFromCart("domain:"+domain);}catch{/* Accepted invoice is preserved. */}
@@ -55,8 +55,8 @@ export function LiveDomainRegistration({domain,existingInvoice,registrationTerms
  const cart:CartView={lines:[line],subtotal:amount,tax:quote?formatPlanAmount(0,"NGN"):"—",total:amount,busy,error,checkoutAllowed:false};
  return <CommerceCheckoutFrame stage={1} title="Domain registration" back={()=>router.push("/client/order/checkout?view=cart")} backLabel="Back to cart">
   {existingInvoice&&validId(existingInvoice)?<CommercePanel><p>An existing registration invoice is available. Continue it instead of creating another order.</p><button type="button" className={primary+" mt-3"} onClick={()=>router.push(invoiceCheckoutHref(existingInvoice))}>Continue invoice</button></CommercePanel>:<CheckoutColumns summary={<CheckoutSummary cart={cart}>
-   <label className="block text-sm">Domain operation<select value={operation} disabled={busy} onChange={e=>{setOperation(e.target.value as "register"|"transfer");setQuote(undefined);setYears(1);setAuthCode("");setConsent(false)}} className="block w-full rounded border p-2"><option value="register">Register new domain</option><option value="transfer">Transfer existing domain (ResellerClub)</option></select></label>{operation==="register"&&registrationTerms.length>1?<label className="block text-sm">Registration period<select className="block w-full rounded border p-2" value={years} disabled={busy} onChange={e=>{setYears(Number(e.target.value));setQuote(undefined);setConsent(false)}}>{registrationTerms.map(n=><option key={n} value={n}>{n} {n===1?"year":"years"}</option>)}</select></label>:null}<p className="text-sm">Real payment is required. The registrar must confirm fulfillment after payment. Contact information is shared with the registrar under its registration agreement.</p>
-   {!quote?<button type="button" disabled={busy} className={primary+" w-full"} onClick={()=>void run("quote")}>Check availability and price</button>:<><CheckoutConsent checked={consent} onChange={setConsent} disabled={busy}/><button type="submit" form="live-domain-contact" disabled={!consent||busy} className={primary+" w-full"}>Create invoice</button><button type="button" disabled={busy} className={secondary+" w-full"} onClick={()=>void run("quote")}>Refresh quote</button></>}
+   <label className="block text-sm">Domain operation<select value={operation} disabled={busy} onChange={e=>{setOperation(e.target.value as "register"|"transfer");setQuote(undefined);setYears(1);setAuthCode("");setConsent(false)}} className="block w-full rounded border p-2"><option value="register">Register new domain</option><option value="transfer">Transfer existing domain</option></select></label>{operation==="register"&&registrationTerms.length>1?<label className="block text-sm">Registration period<select className="block w-full rounded border p-2" value={years} disabled={busy} onChange={e=>{setYears(Number(e.target.value));setQuote(undefined);setConsent(false)}}>{registrationTerms.map(n=><option key={n} value={n}>{n} {n===1?"year":"years"}</option>)}</select></label>:null}<p className="text-sm">Real payment is required. The registrar must confirm fulfillment after payment. Contact information is shared with the registrar under its registration agreement.</p>
+   {!quote?<button type="button" disabled={busy} className={primary+" w-full"} onClick={()=>void run("quote")}>Check availability and price</button>:<>{quote.privacy_required?<label className="flex items-start gap-2 break-words text-sm"><input className="mt-1" type="checkbox" disabled={busy} checked={privacy} onChange={event=>setPrivacy(event.target.checked)}/><span>I authorize WHOIS privacy for {domain}.</span></label>:null}<CheckoutConsent checked={consent} onChange={setConsent} disabled={busy}/><button type="submit" form="live-domain-contact" disabled={!consent||busy||Boolean(quote.privacy_required&&!privacy)} className={primary+" w-full"}>Create invoice</button><button type="button" disabled={busy} className={secondary+" w-full"} onClick={()=>void run("quote")}>Refresh quote</button></>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
   </CheckoutSummary>}>
    <CartItem line={line} readOnly remove={()=>{}} configure={()=>{}}/>

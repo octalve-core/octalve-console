@@ -97,7 +97,7 @@ class Standard:
         check(Decimal(prices["transfer_cost"]) > 0)
         return {"name": name, "registrable": True, **prices}
 
-    def funded(self, currency, amount):
+    def purchase_allowed(self, currency, amount):
         return self.balance(currency) >= Decimal(amount)
 
 
@@ -118,13 +118,14 @@ class Spaceship(Standard):
         return (self.call("/domains/" + standard(name), absent=True) is None
                 and self.call("/domains/" + name + "/transfer", absent=True) is None)
 
-    def funded(self, currency, amount):
+    def purchase_allowed(self, currency, amount):
         # Spaceship exposes no API wallet balance. Never invent a balance.
         # Billing authority comes from the dedicated account approval.
         return currency in ("USD", "EUR", "GBP") and Decimal(amount) > 0
 
     @sensitive_variables()
-    def submit(self, name, contact, delegation, code=None):
+    def submit(self, name, contact, delegation, code=None, *, consent=False):
+        check(consent is True)
         validate_request(self.vendor, contact, code)
         first, last, a = contact_fields(contact)
         person = dict(firstName=first, lastName=last, email=contact["email"], phone=contact["phone"],
@@ -132,7 +133,7 @@ class Spaceship(Standard):
             postalCode=a["postal_code"])
         contact_id = identifier(self.call("/contacts", "PUT", data=person)["contactId"])
         body = {"autoRenew": False, "contacts": dict.fromkeys(("registrant", "billing", "admin", "tech"), contact_id),
-                "privacyProtection": {"level": "high", "userConsent": False}}
+                "privacyProtection": {"level": "high", "userConsent": consent}}
         body.update({"authCode": code} if code else {"years": 1})
         path = "/domains/" + standard(name) + ("/transfer" if code else "")
         return {"id": self.call(path, "POST", data=body, asynchronous=True), "contact": contact_id}

@@ -103,7 +103,7 @@ def configure(request,connection_id):
                 from .registrar_execution import adapter
                 provider = adapter(row, secret)
                 prices = provider.prices("octalve-pricing-check.com")
-                if not provider.funded(prices["currency"], prices["registration_cost"]):
+                if not provider.purchase_allowed(prices["currency"], prices["registration_cost"]):
                     raise ProviderReadbackFailed()
             elif row.adapter_key=="resellerclub":
                 from .resellerclub_sandbox import verify_credentials

@@ -1,0 +1,22 @@
+services:
+  commercial-worker:
+    image: octalve-commercial-worker:${OCTALVE_RELEASE:?Set OCTALVE_RELEASE to the deployed API revision}
+    build:
+      context: ../..
+      dockerfile: deploy/linux/worker.dockerfile
+    env_file:
+      - /etc/octalve/backend.env
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 4m
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"

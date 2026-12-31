@@ -1,8 +1,8 @@
 """EPP session authentication (RFC 5730/5734), not registry commercial authority.
 
 NiRA connection details are supplied by accreditation, never guessed. The
-operator allowlists an exact host per environment. Only TLS-authenticated EPP
-login and logout are sent; registry extensions require an approved profile.
+operator allowlists an exact host per environment. The authenticated session supports a read-only RFC 5731 domain check.
+Commercial writes require the registry-approved transaction and tariff profile.
 """
 import os
 import re
@@ -74,7 +74,14 @@ def _read(sock, deadline):
     return root
 
 
-def _command(sock, kind, deadline, *, username=None, password=None):
+def check_name(domain):
+    if (not isinstance(domain, str) or not re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com\.)?ng", domain) or domain.startswith("xn--")):
+        raise EPPUnavailable()
+    return domain
+
+
+def _command(sock, kind, deadline, *, username=None, password=None, domain=None):
     root = ET.Element(_tag("epp"))
     command = _child(root, "command")
     operation = _child(command, kind)
@@ -86,6 +93,9 @@ def _command(sock, kind, deadline, *, username=None, password=None):
         _child(options, "lang", "en")
         services = _child(operation, "svcs")
         _child(services, "objURI", DOMAIN)
+    elif kind == "check":
+        node = ET.SubElement(operation, "{"+DOMAIN+"}check")
+        ET.SubElement(node, "{"+DOMAIN+"}name").text = check_name(domain)
     elif kind != "logout":
         raise EPPUnavailable()
     txid = "octalve-" + uuid.uuid4().hex
@@ -101,10 +111,19 @@ def _command(sock, kind, deadline, *, username=None, password=None):
         raise EPPUnavailable()
     results = response.findall(_tag("result"))
     transaction = response.find(_tag("trID"))
-    if (len(results) != 1 or results[0].get("code") != ("1000" if kind == "login" else "1500")
+    if (len(results) != 1 or results[0].get("code") != ("1500" if kind == "logout" else "1000")
             or transaction is None or transaction.findtext(_tag("clTRID")) != txid
             or not transaction.findtext(_tag("svTRID"))):
         raise EPPUnavailable()
+    if kind == "check":
+        ns = "{"+DOMAIN+"}"
+        rows = response.findall(_tag("resData")+"/"+ns+"chkData/"+ns+"cd")
+        if len(rows) != 1:
+            raise EPPUnavailable()
+        names = rows[0].findall(ns+"name")
+        if len(names) != 1 or names[0].text != domain or names[0].get("avail") not in ("1","0","true","false"):
+            raise EPPUnavailable()
+        return names[0].get("avail") in ("1", "true")
 
 
 def _connect(host, environment, deadline):
@@ -138,8 +157,10 @@ def _connect(host, environment, deadline):
 
 
 @sensitive_variables("credentials")
-def verify_access(public_settings, credentials, environment):
+def verify_access(public_settings, credentials, environment, *, domain=None):
     try:
+        if domain is not None:
+            check_name(domain)
         host = allowed_host(public_settings["registry_host"], environment)
         deadline = time.monotonic()+12
         with _connect(host, environment, deadline) as sock:
@@ -155,8 +176,12 @@ def verify_access(public_settings, credentials, environment):
                      password=credentials["registry_password"])
             # A successful login is evidence of authentication, not registration,
             # balance, accreditation, transfer or fee-extension capability.
+            evidence = {"contact_protocol": "urn:ietf:params:xml:ns:contact-1.0" in [x.text for x in menu.findall(_tag("objURI"))],
+                        "fee_protocol": "urn:ietf:params:xml:ns:epp:fee-1.0" in [x.text for x in menu.findall(_tag("svcExtension")+"/"+_tag("extURI"))]}
+            if domain is not None:
+                evidence.update(domain=domain, available=_command(sock, "check", deadline, domain=domain))
             _command(sock, "logout", deadline)
         return {"authenticated": True, "protocol": "EPP 1.0", "read_only": True,
-                "execution_enabled": False, "registry_profile_required": True}
+                "execution_enabled": False, "registry_profile_required": True, **evidence}
     except (OSError, ValueError, TypeError, KeyError, ET.ParseError, DefusedXmlException, struct.error):
         raise EPPUnavailable() from None

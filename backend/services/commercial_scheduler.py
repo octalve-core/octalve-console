@@ -103,10 +103,10 @@ def run_lane(lane):
         from provisioning.automatic_staging import run_due_staging as run_due
     elif lane=="provisioning":
         from provisioning.automatic_dispatch import run_due_dispatch
-        from provisioning.compute import run_due as run_compute
+        from provisioning.compute import run_due as run_compute, enabled as compute_enabled
         result = run_due_dispatch(1)
         compute = run_compute(1)
-        return {**result, **compute, "held": result.get("held", 0) + compute["compute_held"],
+        return {**result, **compute, "enabled": bool(result.get("enabled") or compute_enabled()), "held": result.get("held", 0) + compute["compute_held"],
                 "completed": result.get("completed", 0) + compute["compute_completed"]}
     elif lane=="mail":
         from settings_registry.mail_runtime import run_due_mail as run_due

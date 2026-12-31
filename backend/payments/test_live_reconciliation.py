@@ -32,6 +32,25 @@ class LiveReconciliationTests(TestCase):
         self.assertEqual(self.invoice.status,"paid")
         self.assertTrue(self.event.is_processed)
         self.assertEqual(Transaction.objects.filter(invoice=self.invoice).count(),1)
+    def test_payout_is_a_separate_verified_record(self):
+        from .payouts import reconcile, eligible
+        self.test_exact_readback_and_idempotent_ledger()
+        paid = eligible(Transaction.objects.all()).get()
+        batch = {"id": 32, "status": "success", "currency": "NGN", "domain": "live"}
+        line = {"domain": "live", "status": "success", "id": 12345, "reference": paid.reference,
+                "currency": "NGN", "amount": 10000, "fees": 150}
+        with patch("payments.payouts.resolve_live_key",return_value="fixture"), patch("payments.payouts.packet",
+            side_effect=[{"status":True, "data":[batch]}, {"status":True,"data":[line]}]) as read:
+            self.assertTrue(reconcile(paid))
+            self.assertEqual(read.call_count, 2)
+        paid.refresh_from_db()
+        self.assertEqual(paid.metadata["payout_state"], "provider_matched")
+        self.assertEqual(paid.net_amount, Decimal("98.50"))
+        self.assertFalse(eligible(Transaction.objects.all()).exists())
+        self.assertEqual(Transaction.objects.count(), 1)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.amount_paid, Decimal("100"))
+
     def test_remote_id_mismatch_never_settles(self):
         proof=ConfirmedGatewayPayment("paystack",self.intent.reference,"NGN",Decimal("100"),"99999")
         with patch("payments.live_reconciliation.resolve_live_key",return_value="fixture"),patch("payments.live_binding.resolve_live_key",return_value="fixture"),patch("payments.settlement.verify_gateway_intent",return_value=proof):

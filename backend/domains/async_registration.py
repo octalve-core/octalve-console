@@ -25,13 +25,17 @@ def advance(domain, entry, grant, invoice, row, secret, adapter):
         limit = Decimal(grant["supplier_amount"])
         check(quote["name"] == name and quote["registrable"] is True and quote["currency"] == grant["cost"]["currency"])
         check(0 < Decimal(quote["transfer_cost" if op == "transfer" else "registration_cost"]) <= limit
-              and adapter.funded(quote["currency"], limit))
+              and adapter.purchase_allowed(quote["currency"], limit))
         code = open_code(domain) if op == "transfer" else None
         validate_request(row.adapter_key, domain.registrant_contact, code)
+        privacy = {}
+        if row.adapter_key == "spaceship":
+            check(grant.get("privacy_required") is True and grant.get("privacy_consent") is True)
+            privacy = {"consent": True}
         reserved = _record(*args, {"state": "uncertain", "reserved_at": timezone.now().isoformat()},
                            "live_domain_" + op + "_reserved")
         check(load(grant["route"])[1] == secret)
-        receipt = adapter.submit(name, domain.registrant_contact, delegation, code)
+        receipt = adapter.submit(name, domain.registrant_contact, delegation, code, **privacy)
         updates = {"supplier_receipt": receipt}
         if op == "transfer":
             updates["transfer_request_id"] = receipt["id"]

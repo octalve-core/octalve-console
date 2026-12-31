@@ -94,6 +94,8 @@ def run_due(limit=5):
     if renewal in ("processed","held"): result[renewal]+=1
     issued=run_due_invoice()
     if issued in ("processed","held"):result[issued]+=1
+    from .payouts import run_due as match_payout
+    result["reconciled"] = match_payout()
     return result
 
 class LiveReconciliationCronView(APIView):

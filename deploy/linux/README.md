@@ -11,3 +11,22 @@ Install units only after adapting paths, confirming binary locations and environ
 Each Linux child drains productive batches for at most eight iterations and checks a 90-second soft budget between batches; the supervisor still enforces the 240-second hard child timeout. Held lane executions retry after sixty seconds. A newly created domain challenge also wakes provisioning; DNS propagation may still require recovery polling.
 
 Usage synchronization is a separate 30-minute recovery lane; it retains the existing per-account 24-hour refresh period and scoped supplier readback. The Linux runner drains bounded batches. The legacy daily usage endpoint defers when the commercial scheduler is active. Capacity testing is still required; a healthy heartbeat must not be interpreted as real supplier acceptance.
+
+## Portable worker
+
+Run one scheduler against the same production database as the API. The container profile needs no Vercel account or public port. Use a clean checkout of the deployed API commit. Keep the root-owned production environment file outside the build directory at `/etc/octalve/backend.env`. Use the same database, application keys, vault, currency and execution policies as the API. Enable `CLOUD_COMMERCIAL_SCHEDULER_ENABLED` for the worker. Supply any required client certificate files as read-only mounts accessible to uid 10001. Run these commands from the repository root.
+
+```sh
+export OCTALVE_RELEASE="$(git rev-parse HEAD)"
+docker compose -f deploy/linux/compose.worker.yml build --pull
+docker compose -f deploy/linux/compose.worker.yml run --rm commercial-worker --preflight
+```
+
+Preflight checks only configuration and database identity. Before starting, stop any other scheduler and inspect pending paid orders. Starting the worker may execute previously approved live work.
+
+```sh
+docker compose -f deploy/linux/compose.worker.yml up -d --no-build
+docker compose -f deploy/linux/compose.worker.yml exec commercial-worker python scripts/commercial_worker.py --health
+```
+
+Health reads the eight durable lane heartbeats. A disabled, missing, failed or stale lane returns a nonzero exit. Monitor container health externally and investigate each named lane. A restart policy restarts exited processes only. For systemd the same check is available under the service account with its environment loaded. To roll back, stop the current worker, drain leases and select the previous image revision. Keep the database and all dispatch records intact. Reconcile uncertain orders from supplier evidence before considering manual action.

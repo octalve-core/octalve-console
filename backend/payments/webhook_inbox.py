@@ -50,6 +50,13 @@ def accept_signed_event(gateway_code, raw_body, headers):
             return record_signed(gateway,event,packet["data"])
         except ExceptionRefused:
             raise WebhookRejected("Financial notification not accepted.") from None
+    if gateway_code == "monnify" and event == "SETTLEMENT" and not gateway.test_mode:
+        from .payouts import signed_monnify
+        try:
+            signed_monnify(gateway, packet[body_key])
+        except (ValueError, TypeError, KeyError, ArithmeticError):
+            raise WebhookRejected("Settlement data could not be verified.") from None
+        return None, False
     if event != COLLECTION_EVENTS[gateway_code]:
         return None, False
     body = packet[body_key]

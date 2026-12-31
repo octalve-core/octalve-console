@@ -98,7 +98,7 @@ def cost_snapshot(price,domain,years=1):
             raise RegistrationRefused("Supplier renewal price changed.")
         if supplier_total(proof,years)*Decimal(cost["ngn_per_unit"])>retail_for(price,"register",years):
             raise RegistrationRefused("Supplier price changed.")
-    if row.adapter_key in ASYNC_REGISTRARS and not adapter.funded(proof["currency"],supplier_total(proof,years)):
+    if row.adapter_key in ASYNC_REGISTRARS and not adapter.purchase_allowed(proof["currency"],supplier_total(proof,years)):
         raise RegistrationRefused("Supplier funding unavailable.")
     if row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier_total(proof,years):
         raise RegistrationRefused("Supplier balance insufficient.")
@@ -162,7 +162,7 @@ def quote(user,name,operation="register",years=1,nameservers=None):
             raise RegistrationRefused()
         proof=adapter.standard_transfer(name)
         supplier=Decimal(proof["transfer_cost"])
-        if row.adapter_key in ASYNC_REGISTRARS and not adapter.funded(proof["currency"],supplier):
+        if row.adapter_key in ASYNC_REGISTRARS and not adapter.purchase_allowed(proof["currency"],supplier):
             raise RegistrationRefused("Supplier funding unavailable.")
         if (proof.get("name")!=name or proof.get("registrable") is not True or
                 (row.adapter_key=="namecheap" and adapter.balance(proof["currency"])<supplier)):
@@ -178,7 +178,10 @@ def quote(user,name,operation="register",years=1,nameservers=None):
     grant={"owner":user.pk,"domain":name,"route":route,"cost":cost,"retail":str(retail),"operation":operation,
         "supplier_amount":proof["transfer_cost"] if operation=="transfer" else str(supplier_total(proof,years)),"currency":"NGN","years":years}
     if delegation is not None:grant["nameservers"]=delegation
-    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years,"nameservers":delegation}
+    if row.adapter_key == "spaceship":
+        grant["privacy_required"] = True
+    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years,"nameservers":delegation,
+            **({"privacy_required":True} if grant.get("privacy_required") else {})}
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -195,7 +198,7 @@ def validate_contact(user,data):
         "address":{k:data[k] for k in ("street","city","state","country_code","postal_code")}}}
 
 @transaction.atomic
-def accept(user,token,contact,auth_code=None):
+def accept(user,token,contact,auth_code=None,*,privacy=False):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at:
         raise RegistrationRefused("Verified customer and live checkout required.")
     if not isinstance(token,str) or len(token)>16384:
@@ -220,6 +223,10 @@ def accept(user,token,contact,auth_code=None):
     if price.is_premium or price.local_presence_required or price.requires_id_protection or price.requires_dnssec: raise RegistrationRefused()
     if operation=="transfer" and row.adapter_key not in ("resellerclub","namecheap",*ASYNC_REGISTRARS): raise RegistrationRefused()
     if grant["years"]!=1 and row.adapter_key not in ("cloudflare-registrar-live","namecheap"): raise RegistrationRefused()
+    if row.adapter_key == "spaceship":
+        if privacy is not True or grant.get("privacy_required") is not True:
+            raise RegistrationRefused("Confirm domain privacy before ordering.")
+        grant["privacy_consent"] = True
     if row.adapter_key in ASYNC_REGISTRARS:
         from providers.registrar_execution import validate_request
         validate_request(row.adapter_key,contact,auth_code if operation=="transfer" else None)
@@ -523,8 +530,8 @@ def registration_checkout(request):
     try:
         if isinstance(data,dict) and "domain" in data and set(data)<={"domain","operation","years","nameservers"}:
             return Response(quote(request.user,data["domain"],data.get("operation","register"),data.get("years",1),data.get("nameservers")),headers=HEADERS)
-        if isinstance(data,dict) and set(data) in ({"quote","contact","consent"},{"quote","contact","consent","auth_code"}) and data["consent"] is True:
-            return Response(accept(request.user,data["quote"],data["contact"],data.get("auth_code")),status=201,headers=HEADERS)
+        if isinstance(data,dict) and {"quote","contact","consent"} <= set(data) <= {"quote","contact","consent","auth_code","privacy"} and data["consent"] is True:
+            return Response(accept(request.user,data["quote"],data["contact"],data.get("auth_code"),privacy=data.get("privacy")),status=201,headers=HEADERS)
         raise RegistrationRefused("Review the registration terms and registrant contact.")
     except (RegistrationRefused,ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DatabaseError,KeyError,TypeError,ValueError,InvalidOperation,DjangoValidationError,signing.BadSignature,
         TLDPricing.DoesNotExist,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist):
