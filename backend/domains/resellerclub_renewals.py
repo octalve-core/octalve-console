@@ -188,8 +188,8 @@ def run_due():
 def run_due_invoice():
     if not enabled():return None
     domain=Domain.objects.filter(registrar__in=("resellerclub","namecheap",*ASYNC_REGISTRARS),status="active",auto_renew=True,expiry_date__gt=timezone.now(),
-        expiry_date__lte=timezone.now()+timedelta(days=30),metadata__live_domain_registration_v1__state="confirmed").exclude(
-            metadata__registrar_renewal_v1__state__in=("queued","uncertain")).filter(
+        expiry_date__lte=timezone.now()+timedelta(days=30),metadata__live_domain_registration_v1__state="confirmed").filter(
+            Q(metadata__registrar_renewal_v1__isnull=True) | Q(metadata__registrar_renewal_v1__state="confirmed")).filter(
             Q(metadata__renewal_retry_after__isnull=True)|Q(metadata__renewal_retry_after__lte=timezone.now().isoformat())).order_by("expiry_date","pk").first()
     if not domain:return None
     try:

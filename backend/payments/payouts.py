@@ -33,14 +33,17 @@ def signed_monnify(gateway, body):
             and type(body["transactionsCount"]) is int and isinstance(rows, list)
             and 0 < len(rows) == body["transactionsCount"] <= 200 and resolve_live_key(gateway))
     # Persist no bank, customer, or card data. Every row still needs independent API evidence.
+    seen = set()
     for row in rows:
         remote = row["transactionReference"]
         ref = row["paymentReference"]
         require(row["paymentStatus"] == "PAID" and row["currency"] == "NGN"
                 and remote_id_valid("monnify", remote) and isinstance(ref, str) and 0 < len(ref) <= 200)
+        require(remote not in seen)
+        seen.add(remote)
         digest = hashlib.sha256(f"{gateway.pk}|{batch}|{remote}".encode()).hexdigest()
         payload = {"batch": batch, "remote": remote, "reference": ref, "binding": gateway.config,
-                   "amount": str(_money(row["amountPaid"])), "currency": row["currency"]}
+                   "amount": format(_money(row["amountPaid"]), ".2f"), "currency": row["currency"]}
         saved, _ = WebhookEvent.objects.get_or_create(event_id="payout_" + digest, defaults={
             "gateway": gateway, "event_type": "SETTLEMENT", "is_verified": True, "headers": {},
             "payload": payload, "is_processed": True, "processed_at": timezone.now()})
@@ -80,7 +83,9 @@ def read(t, intent, secret):
         proof = proofs[0]
         require(proof["reference"] == t.reference and _money(proof["amount"]) == t.amount and proof["currency"] == t.currency)
         payment = _read_gateway_payment(intent, secret)
-        require(payment.remote_id == t.provider_reference and payment.fee is not None)
+        require(payment.remote_id == t.provider_reference and payment.fee is not None
+                and payment.gateway == code and payment.reference == t.reference
+                and payment.amount == t.amount and payment.currency == t.currency)
         return (proof["batch"], payment.fee), {}
     require(code in ("paystack", "flutterwave"))
     ps = code == "paystack"

@@ -74,7 +74,7 @@ class Compute:
                     for chunk in response.iter_content(16384):
                         require(len(data) + len(chunk) <= 2_000_000)
                         data.extend(chunk)
-                    body = json.loads(data) if data else {}
+                    body = json.loads(data, parse_float=Decimal) if data else {}
                     require(isinstance(body, dict))
                     return body
         except (requests.RequestException, TypeError, ValueError, UnicodeError):
@@ -91,7 +91,8 @@ class Compute:
             cpu, ram, image = row["vcpus"], row["memory"], "ubuntu-24-04-x64"
         elif self.vendor == "hetzner":
             row = one(self.call("/server_types", params={"name": sku})["server_types"], name=sku)
-            require(row["architecture"] == "x86" and not row.get("deprecated"))
+            site = one(row["locations"], name=region)
+            require(row["architecture"] == "x86" and site["available"] is True and not site.get("deprecation"))
             rates = self.call("/pricing")["pricing"]
             currency = rates["currency"]
             ipv4 = one(rates["primary_ips"], type="ipv4")
@@ -161,7 +162,7 @@ class Compute:
             state = {"active": "active", "off": "suspended"}.get(row["status"])
         elif self.vendor == "hetzner":
             require(row["name"] == marker and row["labels"]["octalve"] == marker and row["image"]["name"] == spec["image"]
-                    and row["datacenter"]["location"]["name"] == spec["region"] and row["server_type"]["name"] == spec["sku"])
+                    and row["location"]["name"] == spec["region"] and row["server_type"]["name"] == spec["sku"])
             ip = row["public_net"]["ipv4"]["ip"]
             state = {"running": "active", "off": "suspended"}.get(row["status"])
         else:

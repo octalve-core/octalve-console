@@ -196,6 +196,29 @@ class ComputeProtocolTests(SimpleTestCase):
                 api.power("../17", "restore")
             self.assertEqual(api.call.call_count, 2)
 
+    def test_hetzner_location_and_price_include_ipv4(self):
+        api = Compute("hetzner", "synthetic-access-only")
+        site = {"name":"fsn1", "available":True, "deprecation":None}
+        def rates(gross):
+            return [{"location": "fsn1", "price_monthly":{"gross":gross}}]
+        plan = {"name":"cx23", "architecture":"x86", "locations":[site], "cores":2, "memory":4,
+                "disk":40,"prices":rates("4.99")}
+        plans = {"server_types":[plan]}
+        pricing = {"pricing":{"currency":"EUR", "primary_ips":[{"type":"ipv4", "prices":rates("0.60")}]}}
+        server = {"id":17, "name":"our-instance", "labels":{"octalve":"our-instance"},
+                  "image":{"name":"ubuntu-24.04"}, "location":{"name":"fsn1"}, "server_type":{"name":"cx23"},
+                  "public_net":{"ipv4":{"ip":"1.1.1.1"}},"status":"running"}
+        api.call = MagicMock(side_effect=[plans,pricing,{"server":server},{"server":server},plans])
+        spec = api.quote("cx23","fsn1")
+        self.assertEqual((spec["currency"],spec["monthly"]),("EUR","5.59"))
+        self.assertEqual(api.inspect(spec,"our-instance","17"),("active","1.1.1.1"))
+        server["location"]["name"] = "hel1"
+        with self.assertRaises(Unavailable):
+            api.inspect(spec,"our-instance","17")
+        site["available"] = False
+        with self.assertRaises(Unavailable):
+            api.quote("cx23","fsn1")
+
     def test_invalid_keys_fail_before_dispatch(self):
         for invalid in ("", "private key", "ssh-rsa AAAA", "ssh-ed25519 aaaa\nother"):
             with self.assertRaises(Unavailable):
@@ -213,6 +236,7 @@ class ComputeDispatchTests(TransactionTestCase):
             self.addCleanup(p.stop)
         user = get_user_model().objects.create_user(username="compute-fixture", email="compute@example.test", role="client")
         row = IntegrationConnection.objects.create(adapter_key="digitalocean", label="Isolated account", environment="live")
+        self.connection = row
         self.spec = dict(sku="s-1vcpu-1gb", region="fra1", image="ubuntu-24-04-x64", monthly="5", currency="USD",
                          specs={"vcpu": 1, "ram_mb": 1024, "disk_gb": 25})
         package = ProviderPackage.objects.get(pk=save_package(row, self.spec, "1000", user)["id"])
@@ -237,9 +261,11 @@ class ComputeDispatchTests(TransactionTestCase):
     def test_uncertain_create_is_read_back_only(self, factory):
         api = factory.return_value
         api.quote.return_value = self.spec
+        from providers.connection_views import supplier_in_flight
         api.create.side_effect = Unavailable()
         with self.assertRaises(Unavailable):
             compute.advance(self.item.pk)
+        self.assertTrue(supplier_in_flight(self.connection))
         api.lookup.return_value = "121"
         api.inspect.return_value = ("active", "1.1.1.1")
         self.assertTrue(compute.advance(self.item.pk))
@@ -247,6 +273,7 @@ class ComputeDispatchTests(TransactionTestCase):
         api.lookup.assert_called_once()
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, "provisioned")
+        self.assertFalse(supplier_in_flight(self.connection))
         self.assertEqual(Service.objects.get(order=self.order).provider_identifier, "121")
         with self.assertRaises(ValueError):
             compute.advance(self.item.pk)

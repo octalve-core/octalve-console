@@ -5,6 +5,7 @@ accepted signed events, only bounded redacted gateway reference metadata is
 stored. No invoice/order, transaction or hosting service is changed here.
 Independent API readback is mandatory for settlement.
 """
+from decimal import Decimal
 import hashlib
 import json
 import re
@@ -37,7 +38,7 @@ def accept_signed_event(gateway_code, raw_body, headers):
     if not verify_webhook_signature(gateway_code, secret, headers, raw_body):
         raise WebhookRejected("Gateway signature could not be authenticated.")
     try:
-        packet = json.loads(raw_body.decode("utf-8"))
+        packet = json.loads(raw_body.decode("utf-8"), parse_float=Decimal)
     except (ValueError, UnicodeError) as exc:
         raise WebhookRejected("Webhook payload cannot be read.") from exc
     body_key="eventData" if gateway_code=="monnify" else "data"

@@ -13,6 +13,7 @@ from uuid import UUID
 from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.conf import settings
 from django.core import signing
+from .checkout_quotes import encode_quote, decode_quote
 from django.db import transaction,DatabaseError
 from django.db.models import Q
 from django.utils import timezone
@@ -180,7 +181,7 @@ def quote(user,name,operation="register",years=1,nameservers=None):
     if delegation is not None:grant["nameservers"]=delegation
     if row.adapter_key == "spaceship":
         grant["privacy_required"] = True
-    return {"quote":signing.dumps(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years,"nameservers":delegation,
+    return {"quote":encode_quote(grant,salt=SALT),"domain":name,"amount":grant["retail"],"currency":"NGN","years":years,"nameservers":delegation,
             **({"privacy_required":True} if grant.get("privacy_required") else {})}
 
 def digest(value):
@@ -203,7 +204,7 @@ def accept(user,token,contact,auth_code=None,*,privacy=False):
         raise RegistrationRefused("Verified customer and live checkout required.")
     if not isinstance(token,str) or len(token)>16384:
         raise RegistrationRefused("Invalid quote.")
-    grant=signing.loads(token,salt=SALT,max_age=300)
+    grant=decode_quote(token,salt=SALT)
     name=require_domain(grant["domain"])
     if grant["owner"]!=user.pk or not valid_years(grant["years"]) or grant.get("currency")!="NGN":
         raise RegistrationRefused("Quote ownership mismatch.")

@@ -2,7 +2,7 @@
 import {useRef,useState,type FormEvent} from "react";
 import {SensitiveActionDialog,type StepUpCredentials} from "@/components/design-system/SensitiveActionDialog";
 import {CredentialInput} from "@/components/design-system/CredentialFields";
-import {api} from "@/lib/api/client";
+import {api, ApiError} from "@/lib/api/client";
 import type {DraftConnection} from "./connection-readback";
 
 export function RegistrarCredentialRotation({connection,onSaved}:{connection:DraftConnection;onSaved:()=>void}){
@@ -19,7 +19,12 @@ export function RegistrarCredentialRotation({connection,onSaved}:{connection:Dra
    const result=await api.post<DraftConnection>("/providers/connections/"+encodeURIComponent(connection.id)+"/rotate/",{secrets,...auth});
    if(result.id!==connection.id||result.credential_version!==connection.credential_version+1)throw Error();
    setConfirm(false);setOpen(false);setNotice("Credentials replaced. Verify the new credentials before use.");onSaved();
-  }catch{setConfirm(false);setError("Credentials could not be replaced. Enter the new credentials and try again.");}
+  }catch(error){
+   setConfirm(false);
+   setError(error instanceof ApiError&&error.status===409
+    ?"Review pending orders and supplier actions before rotating this connection."
+    :"Credentials could not be replaced. Enter the new credentials and try again.");
+  }
   finally{setBusy(false);}
  }
  if(connection.state!=="draft"||!["resellerclub","namecheap","opensrs","spaceship","dynadot","nira","digitalocean","hetzner","vultr"].includes(connection.adapter_key))return null;

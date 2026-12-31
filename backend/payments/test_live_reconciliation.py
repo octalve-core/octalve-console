@@ -246,6 +246,53 @@ class LiveReconciliationTests(TestCase):
             read.assert_called_once()
         self.assertEqual(Transaction.objects.filter(invoice=self.invoice).count(),1)
 
+    def test_verified_monnify_payout_is_redacted_and_replay_safe(self):
+        import hashlib, hmac, json
+        from .webhook_inbox import accept_signed_event, WebhookRejected
+        from .payouts import eligible, reconcile
+        self.test_alternative_collection_uses_same_signed_idempotent_ledger()
+        t = eligible(Transaction.objects.all()).get()
+        row = {"transactionReference": t.provider_reference, "paymentReference": t.reference,
+               "paymentStatus": "PAID", "amountPaid": 100.0, "currency": "NGN", "customer": "not-for-storage"}
+        body = {"eventType": "SETTLEMENT", "eventData": {"settlementReference": "batch123",
+                "transactionsCount": 1, "transactions": [row]}}
+        key = "monnify-webhook-fixture"
+        def submit():
+            raw = json.dumps(body).encode()
+            sig = hmac.new(key.encode(), raw, hashlib.sha512).hexdigest()
+            return accept_signed_event("monnify", raw, {"monnify-signature": sig})
+        proof = ConfirmedGatewayPayment("monnify", t.reference, "NGN", t.amount, t.provider_reference, Decimal("1.25"))
+        with patch.object(PaymentGateway, "get_webhook_secret", return_value=key), \
+             patch("payments.payouts.resolve_live_key", return_value="fixture"), \
+             patch("payments.payouts._read_gateway_payment", return_value=proof) as read:
+            submit()
+            submit()
+            read.assert_not_called()
+            self.assertNotIn("customer", WebhookEvent.objects.get(event_type="SETTLEMENT").payload)
+            row["amountPaid"] = 99
+            with self.assertRaises(WebhookRejected):
+                submit()
+            self.assertTrue(reconcile(t))
+            read.assert_called_once()
+        t.refresh_from_db()
+        self.assertEqual(t.net_amount, Decimal("98.75"))
+        self.assertEqual(t.metadata["payout_reference"], "batch123")
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_flutterwave_payout_requires_one_matching_charge(self):
+        from types import SimpleNamespace
+        from .payouts import match_line
+        t = SimpleNamespace(amount=Decimal("100"), currency="NGN", reference="ref123", provider_reference="123")
+        line = {"currency":"NGN", "id":123, "tx_ref":"ref123", "charged_amount":100, "status":"successful",
+                "settlement_amount":Decimal("98.50"), "subaccount_settlement":0}
+        self.assertEqual(match_line(t,[line],False), Decimal("1.50"))
+        for change in ({"tx_ref":"other"}, {"currency":"USD"}, {"id":100}, {"charged_amount":101},
+                       {"subaccount_settlement":1}, {"settlement_amount":101}):
+            with self.assertRaises(ValueError):
+                match_line(t,[{**line, **change}],False)
+        with self.assertRaises(ValueError):
+            match_line(t,[line,line],False)
+
     def test_monnify_signature_is_exact_body_hmac(self):
         import hashlib,hmac
         from .signatures import verify_webhook_signature

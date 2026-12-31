@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.core import signing
+from .checkout_quotes import encode_quote, decode_quote
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction,DatabaseError
 from rest_framework.decorators import api_view,permission_classes,throttle_classes
@@ -69,14 +70,14 @@ def validate_selection(names,services):
 
 def quote_cart(user,names,services):
     names=validate_selection(names,services)
-    grants=[signing.loads(quote(user,name,years=years,**({"nameservers":ns} if ns is not None else {}))["quote"],salt=SALT) for name,years,ns in names]
+    grants=[decode_quote(quote(user,name,years=years,**({"nameservers":ns} if ns is not None else {}))["quote"],salt=SALT) for name,years,ns in names]
     with transaction.atomic():
         items=services_for(services);require_hosting_domains(items);snaps=service_snapshot(items)
     lines=[{"name":g["domain"],"amount":g["retail"],"kind":"domain","period":f"{g['years']} year"+("s" if g["years"]!=1 else "")} for g in grants]+[
         {"name":s["description"],"amount":s["unit_price"],"kind":"hosting","domain":s["domain_name"],"period":s["cycle_key"]} for s in snaps]
     total=sum(Decimal(x["amount"]) for x in lines)
     if total<=0 or total>Decimal("9999999999.99"):raise RegistrationRefused()
-    return {"quote":signing.dumps({"owner":user.pk,"domains":grants,"services":services,"snapshots":snaps,"total":str(total)},salt=CART_SALT),
+    return {"quote":encode_quote({"owner":user.pk,"domains":grants,"services":services,"snapshots":snaps,"total":str(total)},salt=CART_SALT),
         "lines":lines,"total":str(total),"currency":"NGN",
         "privacy_domains":[g["domain"] for g in grants if g.get("privacy_required")]}
 
@@ -84,7 +85,7 @@ def quote_cart(user,names,services):
 def accept_cart(user,token,contact,checkout_id,*,privacy=False):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at: raise RegistrationRefused()
     if not isinstance(token,str) or len(token)>65536: raise RegistrationRefused()
-    basket=signing.loads(token,salt=CART_SALT,max_age=300)
+    basket=decode_quote(token,salt=CART_SALT)
     if basket["owner"]!=user.pk:raise RegistrationRefused()
     key=str(UUID(checkout_id))
     contact=validate_contact(user,contact)
