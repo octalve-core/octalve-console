@@ -181,6 +181,27 @@ from provisioning import compute
 
 
 class ComputeProtocolTests(SimpleTestCase):
+    @patch("services.commercial_scheduler.status")
+    @patch("providers.compute_inventory.qualified_vault", return_value=True)
+    def test_remote_worker_requires_both_fresh_lanes(self, vault, status):
+        from providers.compute_inventory import enabled
+        with self.settings(CLOUD_PROVISIONING_WORKER_ENABLED=True,
+                           CLOUD_CREATE_ATTEMPT_RESERVATION_ENABLED=True,
+                           CLOUD_SETTLEMENT_COMMIT_ENABLED=True,
+                           CLOUD_COMMERCIAL_SCHEDULER_ENABLED=False):
+            status.return_value = []
+            self.assertFalse(enabled())
+            status.return_value = [
+                {"lane": "payments", "healthy": True, "metrics": {"enabled": True}},
+                {"lane": "provisioning", "healthy": True, "metrics": {"enabled": True}},
+            ]
+            self.assertFalse(enabled())
+            status.return_value[1]["metrics"]["compute_enabled"] = True
+            self.assertTrue(enabled())
+            status.return_value[0]["healthy"] = False
+            self.assertFalse(enabled())
+            status.assert_called_with(include_remote=True)
+
     def test_power_actions_are_reversible_and_resource_bound(self):
         for supplier, off, on in (
             ("digitalocean", ("/droplets/17/actions", {"type": "power_off"}), ("/droplets/17/actions", {"type": "power_on"})),

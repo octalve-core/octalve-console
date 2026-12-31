@@ -30,3 +30,7 @@ docker compose -f deploy/linux/compose.worker.yml exec commercial-worker python 
 ```
 
 Health reads the eight durable lane heartbeats. A disabled, missing, failed or stale lane returns a nonzero exit. Monitor container health externally and investigate each named lane. A restart policy restarts exited processes only. For systemd the same check is available under the service account with its environment loaded. To roll back, stop the current worker, drain leases and select the previous image revision. Keep the database and all dispatch records intact. Reconcile uncertain orders from supplier evidence before considering manual action.
+
+### Running the API separately
+
+On the worker set `CLOUD_COMMERCIAL_SCHEDULER_ENABLED=true`. On a separate web API keep this switch off during rollout to preserve existing scheduled endpoints. Use the same database, vault keys, payment and provisioning configuration on both. The API requires `CLOUD_PROVISIONING_WORKER_ENABLED`, `CLOUD_CREATE_ATTEMPT_RESERVATION_ENABLED` and `CLOUD_SETTLEMENT_COMMIT_ENABLED` for compute. It checks the latest successful payment and compute runs before allowing VPS checkout. Stale or missing evidence stops new sales. Confirm all eight lanes with `--health` before retiring old scheduled endpoints. Run only one production worker schedule. A powered-off VPS may still incur supplier charges.

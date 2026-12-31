@@ -26,9 +26,18 @@ ERRORS = (ValueError, KeyError, TypeError, ArithmeticError, VaultUnavailable,
 
 
 def enabled():
-    return qualified_vault() and all(getattr(settings, key, False) for key in (
-        "CLOUD_PROVISIONING_WORKER_ENABLED", "CLOUD_CREATE_ATTEMPT_RESERVATION_ENABLED",
-        "CLOUD_SETTLEMENT_COMMIT_ENABLED", "CLOUD_COMMERCIAL_SCHEDULER_ENABLED"))
+    if not qualified_vault() or not all(getattr(settings, key, False) for key in (
+            "CLOUD_PROVISIONING_WORKER_ENABLED", "CLOUD_CREATE_ATTEMPT_RESERVATION_ENABLED",
+            "CLOUD_SETTLEMENT_COMMIT_ENABLED")):
+        return False
+    if getattr(settings, "CLOUD_COMMERCIAL_SCHEDULER_ENABLED", False):
+        return True
+    # A separate API can use the Linux worker without taking over its schedule.
+    # Only the worker can supply fresh, successful payment and compute heartbeats.
+    from services.commercial_scheduler import status
+    rows = {r["lane"]: r["metrics"] for r in status(include_remote=True) if r["healthy"]}
+    return (rows.get("payments", {}).get("enabled") is True
+            and rows.get("provisioning", {}).get("compute_enabled") is True)
 
 
 def connection(pk, lock=False):

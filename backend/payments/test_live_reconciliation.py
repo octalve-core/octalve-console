@@ -293,6 +293,41 @@ class LiveReconciliationTests(TestCase):
         with self.assertRaises(ValueError):
             match_line(t,[line,line],False)
 
+    def test_only_unpaid_expired_pilot_can_retire_at_live_binding(self):
+        from .domain_pilot_scope import CART
+        from .live_binding import (IntegrationConnection, SOURCE_KEY, VERSION_KEY,
+                                   retire_expired_test_intents, AuditLog)
+        row = IntegrationConnection.objects.create(adapter_key="paystack", environment="test", label="Pilot")
+        gateway = self.intent.gateway
+        gateway.test_mode, gateway.status = True, "test"
+        gateway.config = {SOURCE_KEY: str(row.pk), VERSION_KEY: 1}
+        gateway.save()
+        self.invoice.metadata = {CART: True}
+        self.invoice.save(update_fields=["metadata"])
+        order = self.invoice.order
+        order.metadata = {CART: {"public_payment_test": True}}
+        order.save(update_fields=["metadata"])
+        self.intent.metadata = {"checkout_state": "confirmed"}
+        self.intent.expires_at = timezone.now() - timedelta(days=2)
+        self.intent.save(update_fields=["metadata", "expires_at"])
+
+        def attempt(expected):
+            retire_expired_test_intents(gateway, self.invoice.client)
+            self.intent.refresh_from_db()
+            self.assertEqual(self.intent.status, expected)
+
+        attempt("pending")  # Verified webhook evidence always wins.
+        self.event.delete()
+        gateway.test_mode = False
+        attempt("pending")
+        gateway.test_mode = True
+        attempt("expired")
+        attempt("expired")
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, "unpaid")
+        self.assertFalse(Transaction.objects.exists())
+        self.assertEqual(AuditLog.objects.filter(action="test_checkout_expired_at_live_binding").count(), 1)
+
     def test_monnify_signature_is_exact_body_hmac(self):
         import hashlib,hmac
         from .signatures import verify_webhook_signature
