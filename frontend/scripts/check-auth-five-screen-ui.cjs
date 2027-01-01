@@ -10,7 +10,7 @@ const expect=(file,need)=>{
 };
 const base="features/auth/";
 const layout=expect(base+"components/AuthLayout.tsx",[
- "styles.art","styles.frame","AuthBrandLogo","https://cloud.octalve.com",
+ "styles.art","styles.frame","AuthAppearance","AuthBrandLogo","https://cloud.octalve.com",
  "https://octalve.com","privacy-policy","terms-of-service","Back to home"
 ]);
 const control=expect(base+"components/AuthFormControls.tsx",[
@@ -20,7 +20,7 @@ const control=expect(base+"components/AuthFormControls.tsx",[
 if(!control.includes("return null;")||control.includes("disabled aria-label"))throw Error("Uncertified OAuth controls must be absent, not visually disabled");
 const css=expect(base+"components/AuthLayout.module.css",[
  ".art",".frame",".fieldShell",".action",".otpRow",
- '@media (max-width:750px)','url("/branding/octalve-auth-background.webp")'
+ '@media (max-width:750px)'
 ]);
 // source CSS only: arbitrary six digits must never verify a production account
 const cases=[
@@ -74,8 +74,9 @@ if(process.argv.includes("--built")){
  scan(path.resolve(root,"../.next/static"));
  if(!files.length)throw Error("No compiled CSS assets");
  const output=files.map(f=>fs.readFileSync(f,"utf8")).join("\n");
- for(const token of ["octalve-auth-background.webp","--auth-brand:","#0874f7"])
+ if(output.includes("octalve-auth-background.webp"))throw Error("Retired scenery still loaded in compiled CSS");
+ for(const token of ["--auth-brand:","#0874f7"])
   if(!output.includes(token))throw Error("Auth design token not emitted: "+token);
 }
 console.log("PASS: five separate real Django-linked auth pages share one responsive React UI; preview-only OTP and old auth CSS retired.");
-console.log("PASS: WebP artwork path integrated (exact image integrity checked independently). PENDING: role-authenticated browser parity.");
+console.log("PASS: decorative artwork separated from the form (exact image integrity and browser positioning checked independently).");

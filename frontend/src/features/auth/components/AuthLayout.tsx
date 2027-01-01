@@ -4,21 +4,22 @@ import type {LucideIcon} from "lucide-react";
 import {Home} from "lucide-react";
 import {AuthBrandLogo} from "./AuthBrandLogo";
 import styles from "./AuthLayout.module.css";
+import {AuthAppearance} from "./AuthAppearance";
 
 type AuthLayoutProps={
   title:string;description:string;sideTitle:string;sideDescription:string;
   icon:LucideIcon;children:ReactNode;
 };
 
-/** Five independent Next routes share the exact scenic-form frame.
+/** Five independent Next routes share the same account-access frame.
  * The preview's hash navigation/DOM scripts and mock authentication never ship.
  * All existing Django-backed form handlers remain in their page components.
  */
 export function AuthLayout({title,description,icon:Icon,children}:AuthLayoutProps){
   const isPrimary=title.toLowerCase().includes("account")||title.toLowerCase().includes("welcome");
   return <div className="flex min-h-dvh flex-col">
-    <main className={styles.art} id="main">
-      <section aria-label="Octalve Cloud account access" className={styles.frame}>
+    <AuthAppearance className={styles.art}>
+      <section aria-label="Octalve Cloud account access" className={`${styles.frame} shrink-0`}>
         <header className={styles.top}>
           <div className={styles.logo}><AuthBrandLogo/></div>
           <Link href="https://cloud.octalve.com" className={styles.home} aria-label="Back to Octalve Cloud home">
@@ -33,7 +34,7 @@ export function AuthLayout({title,description,icon:Icon,children}:AuthLayoutProp
           {children}
         </div>
       </section>
-    </main>
+    </AuthAppearance>
     <footer className={styles.bottom}>
       <div>Powered by <Link href="https://octalve.com" className={styles.bottomBrand}>Octalve Holding</Link></div>
       <div className={styles.bottomLinks}>

@@ -27,3 +27,7 @@ visually verified at 320, 360, 390, 768, 1024 and 1440 px.
 The **existing approved** `octalve-cloud-logo.png` remains the sole Cloud
 identity asset for dashboard and auth views; the preview's separately embedded
 logo is intentionally NOT a new branding authority.
+
+## Sculptural authentication artwork (1 Jan 2027)
+
+The approved Octalve Cloud sculpture, with a transparent cloud opening and background, is delivered as `octalve-auth-sculpture.webp` (960×960, 82,706 bytes). `AuthAppearance.tsx` positions this one decorative asset left of the existing form on desktop and above it on narrow screens. Default dark navy and optional white backgrounds are purely visual, with a dedicated browser-local appearance preference. The original scenic WebP above is retained as a historical asset and is no longer requested by the auth layout. The official brand PNG and all form/session behavior are unchanged. The source signature and browser layout checks qualify the new presentation.
