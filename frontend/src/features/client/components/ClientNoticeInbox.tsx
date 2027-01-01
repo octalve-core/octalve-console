@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import Link from "next/link";
 import {useEffect,useState} from "react";
 import {Bell,CalendarClock,Check,RefreshCcw} from "lucide-react";
@@ -70,7 +71,7 @@ export function ClientNoticeInbox(){
         </button>
       </div>
     </div>
-    {loading?<p role="status" className="mt-5 text-sm text-console-muted">Checking your account notifications…</p>:null}
+    {loading?<p role="status" className="mt-5 flex items-center gap-2 text-sm text-console-muted"><CloudLoader size={20}/>Checking your account notifications…</p>:null}
     {error?<p role="alert" className="mt-4 text-sm text-rose-700">
       Notifications couldn't be refreshed. Your existing account records were not changed.
     </p>:null}

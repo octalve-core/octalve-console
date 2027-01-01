@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import Link from "next/link";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useRouter,useSearchParams} from "next/navigation";
@@ -27,7 +28,7 @@ export function IntegrationStore(){
  <DashboardPage eyebrow="Infrastructure" title="Integration Store"
   description="Connect and manage your hosting, domains, DNS, payments, business email, cloud and storage providers.">
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-   <p className="text-sm text-console-muted">{connectionOverview.status==="ready"
+   <p role="status" className="flex items-center gap-2 text-sm text-console-muted">{connectionOverview.status==="loading"&&<CloudLoader size={20}/>}{connectionOverview.status==="ready"
  ? connectionOverview.connections.filter(c=>c.state==="draft").length+" saved connections."
 : connectionOverview.status==="unavailable"?"Saved connections are temporarily unavailable.":"Checking saved connections…"}</p>
    <div className="flex flex-wrap items-center gap-3">

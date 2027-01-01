@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {ArrowLeftRight,Globe2,ShieldCheck} from "lucide-react";
@@ -92,6 +93,6 @@ export function ClientDomainSearch({onAdded,discovery=false,showPublishedExtensi
    {result&&result.registrar_connected&&["registered","unavailable"].includes(result.availability)&&<div className="mx-4 mb-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:mx-6"><h3 className="font-medium">Try another name</h3><p className="mt-1 text-sm text-slate-600">These are name ideas, not confirmed availability. Select one to check the registrar.</p><div className="mt-3 flex flex-wrap gap-2">{[result.domain.split(".")[0]+"hq.com","get"+result.domain.split(".")[0]+".com",result.domain.split(".")[0]+"online.com"].filter(name=>name.length<=67).map(name=><button key={name} type="button" className="min-h-11 break-all rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-blue-700" onClick={()=>{setDomain(name);void lookup(name)}}>{name}</button>)}</div><Link href="/client/domains/transfer" className="mt-3 inline-flex min-h-11 items-center text-sm text-blue-700">Already own this domain? Explore transfer</Link></div>}
  </Panel>
  {showPublishedExtensions && (catalogue?.tlds.length ? <PublishedDomainCatalogue prices={catalogue.tlds} currency={catalogue.currency} selected={selected} onSelect={selectTld} renderAction={tld=>result?.tld&&"."+result.tld.replace(/^\./,"")===tld&&result.registrar_connected&&result.availability==="available"?<div className="mt-2"><DomainSearchAction value={result} onAdded={onAdded}/></div>:null}/>
-  : <p role="status" className="text-sm text-console-muted">{catalogueFailed?"Published prices are temporarily unavailable.":catalogue?"No extensions are currently published.":"Loading published extensions…"}</p>)}
+  : <p role="status" className="flex items-center gap-2 text-sm text-console-muted">{!catalogueFailed&&!catalogue&&<CloudLoader size={20}/>}{catalogueFailed?"Published prices are temporarily unavailable.":catalogue?"No extensions are currently published.":"Loading published extensions…"}</p>)}
  </div>;
 }

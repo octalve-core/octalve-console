@@ -1,5 +1,6 @@
 "use client";
-import {Loader2,Save} from "lucide-react";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
+import {Save} from "lucide-react";
 import {AdminEditorFields} from "./AdminEditorFields";
 import {Button} from "@/components/ui/Button";
 import {Card} from "@/components/ui/Card";
@@ -26,7 +27,7 @@ export function AdminResourceEditorForm({fields,values,fieldErrors,error,onChang
    <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
     <Button href={backHref} variant="outline">Cancel</Button>
     <Button type="submit" disabled={isSubmitting}>
-     {isSubmitting?<><Loader2 className="h-4 w-4 animate-spin"/>Saving...</>
+     {isSubmitting?<><CloudLoader size={20} contrast/>Saving...</>
        :<><Save className="h-4 w-4"/>Save record</>}
     </Button>
    </div>

@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {DashboardShell} from "@/components/layout/DashboardShell";
@@ -17,6 +18,6 @@ export function DomainCheckout({domain}:{domain:string}){
   return()=>{current=false;};
  },[domain]);
  return <DashboardShell role="client" title="Checkout" description="Review your domain order.">
-  {mode==="checking"?<p role="status">Checking registration options…</p>:mode==="live"?<LiveDomainRegistration key={domain} domain={domain} existingInvoice={existing} registrationTerms={terms} nameserverOptions={nameservers}/>:<div className="space-y-3 rounded-xl border p-5"><p role="alert">Registration is currently unavailable for this domain. No order or payment has been created.</p><Link href="/client/domains/register" className="text-console-primary underline">Search another domain</Link></div>}
+  {mode==="checking"?<p role="status" className="flex items-center gap-2"><CloudLoader size={20}/>Checking registration options…</p>:mode==="live"?<LiveDomainRegistration key={domain} domain={domain} existingInvoice={existing} registrationTerms={terms} nameserverOptions={nameservers}/>:<div className="space-y-3 rounded-xl border p-5"><p role="alert">Registration is currently unavailable for this domain. No order or payment has been created.</p><Link href="/client/domains/register" className="text-console-primary underline">Search another domain</Link></div>}
  </DashboardShell>;
 }

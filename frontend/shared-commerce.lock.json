@@ -1,13 +1,18 @@
 {
   "source": "octalve-core/octalve-cloud",
-  "revision": "7acc03962a8dc3fd1c789e24ffbb458e1d80a3ae",
+  "revision": "2fe0987ed182709c69d0c36ec1cc86af246c8926",
   "files": {
-    "CommerceUI.tsx": "008ff75b32634cf457dbddceadcba0f5046be92e",
+    "CommerceUI.tsx": "8269f6300665c76af26bf2496c15f6d4874110a7",
     "DomainPicker.tsx": "e53ca0ad5ee947890867eda7a589e35c29c76af8",
     "domain-picker-model.ts": "d00c0dc003ccc9c4cb85dfdea3046a259c1e1bff",
     "types.ts": "f49cd1fba2555c590af7488f04a541dafafd062c",
     "PublishedPackageCard.tsx": "2cf9814cd9b904a20c14b6b441e3e1dcb0cc0621",
-    "DomainCommerce.tsx": "70cc4884d7d6fac13d4e26019e9d2f1b89e946b1",
-    "hosting-offers.ts": "effd5938da0b68ad4b7b21be21ca312081fbca6c"
+    "DomainCommerce.tsx": "500a0e71d83e9068084a6bdb01496cff4ba20d84",
+    "hosting-offers.ts": "effd5938da0b68ad4b7b21be21ca312081fbca6c",
+    "CloudLoader.tsx": "0a96d87b203dea78fcfb11d91b5d980ade32203a"
+  },
+  "assets": {
+    "octalve-cloud-loader.gif": "204437438076968f2338a0fb8046bc689ded55a0",
+    "octalve-cloud-loader.svg": "cb751a00a7e1190a0f13de23e54db1b9f5c15286"
   }
 }

@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useState} from "react";
 import {CheckCircle2,ShieldAlert,ShieldCheck} from "lucide-react";
 import {api} from "@/lib/api/client";
@@ -41,7 +42,7 @@ export function CloudflareReadbackPanel(){
    <button type="button" disabled={Boolean(loading)} onClick={()=>verify("sandbox")}
     className="min-h-11 rounded-lg border border-console-line px-3 py-2 text-xs font-medium text-console-primary disabled:opacity-50">Verify Registrar Sandbox</button>
   </div>
-  {loading?<p role="status" className="mt-2 text-xs text-console-muted">Checking with Cloudflare…</p>:null}
+  {loading?<p role="status" className="mt-2 flex items-center gap-2 text-xs text-console-muted"><CloudLoader size={20}/>Checking with Cloudflare…</p>:null}
   {error?<p role="alert" className="mt-3 flex items-start gap-2 text-xs leading-5 text-amber-800"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"/>{error}</p>:null}
   {result&&lastScope?<div role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-emerald-900">
    <p className="flex items-center gap-2 text-xs font-medium"><CheckCircle2 className="h-4 w-4" aria-hidden="true"/>Authenticated {lastScope==="dns"?"DNS zone":"Registrar Sandbox"} readback verified</p>

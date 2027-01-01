@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {api} from "@/lib/api/client";
 
@@ -137,7 +138,7 @@ export function NativeHostingResources({serviceId,domain,capabilities,initialTab
    {capabilities.credentials&&<button type="button" aria-pressed={selected==="credentials"} disabled={busy} onClick={()=>{setTab("credentials");setAction(null);setNotice("")}} className={"min-h-10 rounded-lg px-3 text-sm "+(selected==="credentials"?"bg-[#0064E0] text-white":"border border-slate-200")}>Hosting password</button>}
   </div>
   </>}
-  {busy&&<p role="status" className="mt-4 text-sm text-slate-500">Checking supplier resources…</p>}
+  {busy&&<p role="status" className="mt-4 flex items-center gap-2 text-sm text-slate-500"><CloudLoader size={20}/>Checking supplier resources…</p>}
   {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
   {notice&&<p role="status" className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{notice}</p>}
   {!quickOnly&&data&&data.resource===selected&&<div className="mt-4">

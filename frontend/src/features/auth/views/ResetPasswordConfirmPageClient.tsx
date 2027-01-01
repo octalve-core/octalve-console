@@ -1,9 +1,10 @@
 "use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Loader2, LockKeyhole } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import styles from "../components/AuthLayout.module.css";
 import {AuthPasswordStrength} from "../components/AuthFormControls";
 import { authApi } from "@/lib/api/endpoints";
@@ -143,7 +144,7 @@ export function ResetPasswordConfirmPageClient() {
           <AuthButton disabled={isSubmitting}>
             {isSubmitting ? (
               <span className="inline-flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <CloudLoader size={20} contrast/>
                 Resetting...
               </span>
             ) : (

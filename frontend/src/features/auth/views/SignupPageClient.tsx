@@ -1,10 +1,11 @@
 ﻿"use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {PHONE_COUNTRIES,suggestPhoneCountry} from "../lib/country-dial-codes";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, Mail, Phone, UserRound, UserRoundPlus, XCircle } from "lucide-react";
+import { CheckCircle2, Mail, Phone, UserRound, UserRoundPlus, XCircle } from "lucide-react";
 import styles from "../components/AuthLayout.module.css";
 import {AuthPasswordStrength,AuthSocialOptions} from "../components/AuthFormControls";
 import {authApiV2} from "@/lib/api/modules/auth.api";
@@ -285,7 +286,7 @@ export function SignupPageClient() {
           <AuthButton disabled={isSubmitting}>
           {isSubmitting ? (
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <CloudLoader size={20} contrast/>
               Creating account...
             </span>
           ) : (

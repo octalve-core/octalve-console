@@ -1,8 +1,9 @@
 "use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 export function LogoutView() {
@@ -52,7 +53,7 @@ export function LogoutView() {
         </p>
 
         <div className="mt-6 flex items-center justify-center gap-2 text-sm font-medium text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <CloudLoader size={24}/>
           Please wait
         </div>
       </section>

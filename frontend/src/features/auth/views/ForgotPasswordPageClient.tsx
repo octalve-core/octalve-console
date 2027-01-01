@@ -1,8 +1,9 @@
 ﻿"use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import Link from "next/link";
 import { useState } from "react";
-import { Loader2, Mail, MailCheck } from "lucide-react";
+import { Mail, MailCheck } from "lucide-react";
 import styles from "../components/AuthLayout.module.css";
 import { authApi } from "@/lib/api/endpoints";
 import { parseApiValidationError } from "@/lib/api/validation";
@@ -72,7 +73,7 @@ export function ForgotPasswordPageClient() {
           <AuthButton disabled={isSubmitting}>
           {isSubmitting ? (
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <CloudLoader size={20} contrast/>
               Sending...
             </span>
           ) : (
