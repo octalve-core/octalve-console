@@ -20,7 +20,7 @@ assert.match(proxy, /signal: AbortSignal\.timeout\(20000\)/);
 assert.match(list, /if \(!quiet\) setRecords\(\[\]\)/);
 assert.match(list, /if \(current === requestId\.current\) setRecords\(apiRecords\)/);
 assert.ok(error.includes('role="alert"') && error.includes("border-console-line"));
-assert.ok(loading.includes('role="status"') && loading.includes("text-console-primary"));
+assert.ok(loading.includes('role="status"') && loading.includes("<CloudLoader size={48}/>"));
 for(const source of [error, loading]) {
  assert.ok(!source.includes("min-h-[18rem]"),"Old oversized UI returned");
  assert.ok(!source.includes("bg-red-50/70"),"Old red full-panel error returned");

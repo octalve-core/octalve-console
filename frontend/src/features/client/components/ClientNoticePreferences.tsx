@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useState} from "react";
 import {Bell} from "lucide-react";
 import {Panel} from "@/components/design-system/Panel";
@@ -43,7 +44,7 @@ export function ClientNoticePreferences(){
       Choose your dashboard and email reminders. The Notifications inbox
       always retains relevant account records, regardless of these display preferences.
     </p>
-    {!draft?<p role="status" className="mt-4 text-sm text-console-muted">Loading preferences…</p>:<div className="mt-5 space-y-4">
+    {!draft?<p role="status" className="mt-4 flex items-center gap-2 text-sm text-console-muted"><CloudLoader size={20}/>Loading preferences…</p>:<div className="mt-5 space-y-4">
       {choices.map(item=><label key={item.key} className="flex cursor-pointer items-start gap-3">
         <input type="checkbox" checked={draft[item.key]}
           onChange={e=>setDraft(current=>current?{...current,[item.key]:e.target.checked}:current)}

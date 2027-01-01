@@ -15,6 +15,10 @@ must("components/data/WorkspaceMetricTile.tsx",["Panel","ConsoleIconTile","text-
 must("components/design-system/WorkspaceGrid.tsx",["variants[variant]","2xl:grid-cols-6","2xl:grid-cols-5","sm:grid-cols-4"]);
 must("features/admin/views/AdminResourceListView.tsx",["DirectoryLoadingSkeleton","adminResourceConfig","config.loader()","unwrapAdminList"]);
 must("components/design-system/DirectoryLoadingSkeleton.tsx",["aria-busy=","animate-pulse","motion-reduce:animate-none","md:hidden","hidden p-4 md:block"]);
+must("components/shared-commerce/CloudLoader.tsx",['<picture','data-cloud-loader','aria-hidden="true"','media="(prefers-reduced-motion: no-preference)"','srcSet="/branding/octalve-cloud-loader.gif"','src="/branding/octalve-cloud-loader.svg"','alt=""']);
+must("components/design-system/ActionButton.tsx",["<CloudLoader","disabled={disabled||loading}","aria-busy={loading||undefined}"]);
+must("components/feedback/LoadingState.tsx",["<CloudLoader","role=\"status\"","aria-busy=\"true\""]);
+must("features/auth/views/LoginPageClient.tsx",["<CloudLoader","disabled={isSubmitting||retrySeconds>0}"]);
 must("features/shell/components/ConsoleNavigationGroup.tsx",["aria-current","DashboardNavGroup","onNavigate","item.href"]);
 must("features/shell/components/ConsoleMobileDrawer.tsx",['role="dialog"','aria-modal="true"','event.key==="Escape"','event.key!=="Tab"','document.body.style.overflow']);
 must("features/shell/components/ConsolePageSearch.tsx",["getDashboardNavGroups(role)","m.searchResults","aria-label={m.searchLabel}","translateNavigationLabel(page.label,locale)","event.key===\"Escape\""]);

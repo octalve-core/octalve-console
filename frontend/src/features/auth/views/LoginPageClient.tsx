@@ -1,11 +1,12 @@
 ﻿"use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import Link from "next/link";
 import {PrivilegedPasskeySetup} from "./PrivilegedPasskeySetup";
 import { useEffect, useRef, useState } from "react";
 import {ApiError} from "@/lib/api/client";
 import { useRouter } from "next/navigation";
-import { Loader2, LockKeyhole, Mail } from "lucide-react";
+import { LockKeyhole, Mail } from "lucide-react";
 import styles from "../components/AuthLayout.module.css";
 import {AuthSocialOptions} from "../components/AuthFormControls";
 import { ApiFormError } from "@/components/feedback/ApiFormError";
@@ -213,7 +214,7 @@ export function LoginPageClient() {
           <AuthButton disabled={isSubmitting||retrySeconds>0}>
           {isSubmitting ? (
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <CloudLoader size={20} contrast/>
               Logging in...
             </span>
           ) : (

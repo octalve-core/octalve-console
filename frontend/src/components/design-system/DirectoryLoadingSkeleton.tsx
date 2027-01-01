@@ -1,3 +1,5 @@
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
+
 /** Matching responsive placeholder for the canonical Admin resource directory.
  * Decorative skeletons never contain fake customer records or counts.
  */
@@ -8,7 +10,7 @@ export function DirectoryLoadingSkeleton({label}:{label:string}) {
   <span className="sr-only">Loading {label.toLowerCase()} from your account.</span>
   <div aria-hidden="true" className="border-b border-console-line p-4 sm:p-5">
    <div className="flex flex-col gap-3 md:flex-row md:items-center">
-    <div className={`${shimmer} h-10 w-full md:max-w-xs`}/>
+    <div className="flex w-full items-center gap-3 md:max-w-xs"><CloudLoader size={24}/><div className={`${shimmer} h-10 flex-1`}/></div>
     <div className={`${shimmer} h-10 w-full md:ml-auto md:max-w-32`}/>
    </div>
   </div>

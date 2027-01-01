@@ -1,7 +1,8 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import {Loader2,MailCheck,ShieldCheck} from "lucide-react";
+import {MailCheck,ShieldCheck} from "lucide-react";
 import {authApi} from "@/lib/api/endpoints";
 import {AuthLayout} from "@/features/auth/components/AuthLayout";
 import styles from "../components/AuthLayout.module.css";
@@ -41,7 +42,7 @@ export function VerifyEmailPageClient(){
    {message?<p role="status" className={styles.notice}>{message}</p>:null}
    {state!=="verified"?<button type="button" onClick={confirm} disabled={!token||state==="working"}
     className={styles.action}>
-     {state==="working"?<><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin"/>Verifying…</>:"Confirm email address"}
+     {state==="working"?<><CloudLoader size={20} contrast/>Verifying…</>:"Confirm email address"}
    </button>:null}
    <p className={styles.footer}><Link href="/login" className={styles.link}>← Back to sign in</Link></p>
   </div>

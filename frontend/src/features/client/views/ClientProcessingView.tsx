@@ -1,7 +1,7 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useCallback,useEffect,useRef,useState} from "react";
 import Link from "next/link";
-import {Loader2} from "lucide-react";
 import {DashboardShell} from "@/components/layout/DashboardShell";
 import {useRouter} from "next/navigation";
 import {CommercePanel,CommerceCheckoutFrame,VerifiedPaymentReceipt,CheckoutColumns,CheckoutSummary,CartItem,CheckoutPayment,PaymentGatewayChoices,CheckoutConsent,primary,secondary} from "@/components/shared-commerce/CommerceUI";
@@ -108,7 +108,7 @@ export function ClientProcessingView(){
   return <DashboardShell role="client" title="Checkout" description="Continue the existing invoice and secure payment.">
     <CommerceCheckoutFrame stage={paid?3:2} title={paid?"Payment confirmed":"Complete your payment"} back={()=>router.push("/client/invoices")} backLabel="Back to invoices">
       {verified&&invoice&&invoice.payment_details?<VerifiedPaymentReceipt amount={money(invoice.total)} reference={invoice.payment_details.reference} order={invoice.order_reference||invoice.order_number||"—"} invoice={invoice.public_reference||invoice.invoice_number||"—"} method={invoice.payment_details.gateway==="paystack"?"Paystack":invoice.payment_details.gateway} paidAt={invoice.payment_details.verified_at?new Date(invoice.payment_details.verified_at).toLocaleString("en-NG"):undefined} test={false} actions={<><Link href="/client" className={primary}>Go to dashboard</Link><a href={invoiceDownloadHref(invoice.public_id??invoice.id)} className={secondary}>Download receipt</a></>}><p className="text-sm text-slate-600">Your payment is recorded. Track service activation in your account.</p></VerifiedPaymentReceipt>:<>
-      {pending&&<CommercePanel><p role="status" className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="h-4 w-4 animate-spin"/>Checking the existing invoice…</p></CommercePanel>}
+      {pending&&<CommercePanel><p role="status" className="flex items-center gap-2 text-sm text-slate-600"><CloudLoader size={20}/>Checking the existing invoice…</p></CommercePanel>}
       {error&&<p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</p>}
       {invoice&&<CheckoutColumns summary={<CheckoutSummary cart={cart}>
         {Number(invoice.discount_total)>0&&<p className="text-sm text-slate-600">Discount: {money(invoice.discount_total)}</p>}

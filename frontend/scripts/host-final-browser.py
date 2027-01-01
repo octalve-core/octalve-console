@@ -129,9 +129,32 @@ def qualify_auth_layout(browser):
                     assert abs((left["x"]+right["x"]+right["width"])/2-width/2) <= 4, "Mobile legal links must be centered"
                 capture(page,"auth-"+path.strip("/"),width)
 
+def qualify_branded_loader(browser):
+    # A held synthetic sign-in request must show the approved asset without
+    # altering the disabled submit state or contacting a real auth provider.
+    for motion,extension in (("no-preference","gif"),("reduce","svg")):
+        with browser.new_context(reduced_motion=motion) as context:
+            page=context.new_page()
+            page.goto(BASE+"/login",wait_until="domcontentloaded")
+            page.locator('input[name="email"]').fill("loader-fixture@example.test")
+            page.locator('input[name="password"]').fill(PASSWORD)
+            def hold_request(route):
+                loader=page.locator("button [data-cloud-loader]")
+                expect(loader).to_be_visible()
+                expect(page.locator("button:has([data-cloud-loader])")).to_be_disabled()
+                expect(loader).to_have_attribute("aria-hidden","true")
+                page.wait_for_function("(ext) => { const img=document.querySelector('button [data-cloud-loader] img'); return img && img.complete && img.naturalWidth>0 && img.currentSrc.endsWith('/branding/octalve-cloud-loader.'+ext); }",arg=extension,timeout=15000)
+                route.fulfill(status=401,json={"detail":"Synthetic rejected sign-in"})
+            page.route("**/api/cloud/auth/jwt/create*",hold_request)
+            with page.expect_response(lambda r: r.request.method=="POST" and "/api/cloud/auth/jwt/create" in r.url,timeout=30000):
+                page.get_by_role("button",name="Sign in",exact=True).click()
+            expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
+            expect(page.locator("button [data-cloud-loader]")).to_have_count(0)
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
     qualify_auth_layout(browser)
+    qualify_branded_loader(browser)
     for width,height in ((1440,900),(390,844)):
         with browser.new_context(viewport={"width":width,"height":height}) as admin:
             page=admin.new_page()

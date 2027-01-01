@@ -1,7 +1,8 @@
 "use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import { useState } from "react";
-import { ArrowLeft, Loader2, Save } from "lucide-react";
+import { ArrowLeft, Save } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { apiPaths } from "@/lib/api/endpoints";
 import { toAdminOperationPayload } from "@/lib/api/payload-mappers";
@@ -168,7 +169,7 @@ export function AdminOperationEditorView({ operation }: AdminOperationEditorView
                 <Button type="submit" disabled={isSubmitting}>
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <CloudLoader size={20} contrast/>
                       Saving...
                     </>
                   ) : (

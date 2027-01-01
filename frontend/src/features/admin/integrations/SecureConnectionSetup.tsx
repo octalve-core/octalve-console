@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useState,type FormEvent} from "react";
 import {ShieldCheck,ShieldAlert,CheckCircle2} from "lucide-react";
 import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
@@ -73,7 +74,7 @@ export function SecureConnectionSetup({item,onSaved}:{item:Integration;onSaved:(
   }catch{setError(errorText());}
   finally{setWorking(false);}
  }
- if(state==="loading")return <p role="status" className="text-xs text-console-muted">Checking secure setup permissions…</p>;
+ if(state==="loading")return <p role="status" className="flex items-center gap-2 text-xs text-console-muted"><CloudLoader size={20}/>Checking secure setup permissions…</p>;
  if(state==="unauthorized")return <p className="rounded-xl border border-console-line p-3 text-xs text-console-muted">A verified Super Admin is required.</p>;
  if(state==="unavailable"||!security)return <p role="status" className="rounded-xl border border-amber-200 p-3 text-xs text-amber-800">Secure setup unavailable. No credentials submitted.</p>;
  if(!schema)return <p role="status" className="rounded-xl border border-console-line p-3 text-xs text-console-muted">

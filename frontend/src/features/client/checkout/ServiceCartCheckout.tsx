@@ -1,5 +1,6 @@
 "use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
@@ -78,7 +79,7 @@ export function ServiceCartCheckout() {
   return <DashboardShell role="client" title="Checkout" description="Review your order and invoice.">
     <CommerceCheckoutFrame stage={confirmation?2:1} title={confirmation?"Your invoice is ready":"Review your order"} back={()=>router.push("/client/order/checkout?view=cart")}>
       {error && <p role="alert" className="mb-4 text-sm text-rose-700">{error}</p>}
-      {!draft && !error && <p role="status">Checking current prices…</p>}
+      {!draft && !error && <p role="status" className="flex items-center gap-2"><CloudLoader size={20}/>Checking current prices…</p>}
       {confirmation ? <OrderConfirmation reference={confirmation.invoice_number} title="Invoice created">
         <p>Invoice {confirmation.invoice_number} is ready.</p>
         <Link className="mt-3 inline-flex min-h-11 items-center font-medium text-console-primary" href={`/client/invoices/${confirmation.public_id??confirmation.id}`}>View invoice</Link><Link href={invoiceCheckoutHref(confirmation.public_id??confirmation.id)} className={primary}>Continue to payment</Link>

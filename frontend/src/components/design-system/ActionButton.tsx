@@ -1,5 +1,5 @@
 "use client";
-import {LoaderCircle} from "lucide-react";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import type {ButtonHTMLAttributes,ReactNode} from "react";
 import {cn} from "@/lib/utils";
 
@@ -12,7 +12,7 @@ export function ActionButton({children,variant="primary",size="md",loading=false
  leadingIcon,trailingIcon,disabled,type="button",className,...props}:ActionButtonProps){
  return <button {...props} type={type} disabled={disabled||loading} aria-busy={loading||undefined}
   className={cn(actionBase,actionVariants[variant],actionSizes[size],className)}>
-   {loading?<LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin"/>:leadingIcon}
+   {loading?<CloudLoader size={20} contrast/>:leadingIcon}
    <span>{children}</span>{!loading&&trailingIcon}
  </button>;
 }

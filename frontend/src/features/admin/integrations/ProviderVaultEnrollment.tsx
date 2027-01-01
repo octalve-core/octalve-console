@@ -1,4 +1,5 @@
 "use client";
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 
 import {useEffect,useState,type FormEvent} from "react";
@@ -78,7 +79,7 @@ export function ProviderVaultEnrollment({initialStatus,onVerified,embedded=false
   <p className="mt-2 text-xs leading-5 text-console-muted">
    Protect supplier credentials with your dedicated authenticator.
   </p>
-  {loading?<p role="status" className="mt-3 text-xs text-console-muted">Checking authenticator readiness…</p>:null}
+  {loading?<p role="status" className="mt-3 flex items-center gap-2 text-xs text-console-muted"><CloudLoader size={20}/>Checking authenticator readiness…</p>:null}
   {status?.verified?<p role="status" className="mt-3 flex items-center gap-2 text-xs text-emerald-700">
    <CheckCircle2 className="h-4 w-4" aria-hidden="true"/>Authenticator enrolled. Use a fresh code for each protected action.
   </p>:null}

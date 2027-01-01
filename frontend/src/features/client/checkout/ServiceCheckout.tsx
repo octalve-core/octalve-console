@@ -1,10 +1,11 @@
 "use client";
 
+import {CloudLoader} from "@/components/shared-commerce/CloudLoader";
 import {useEffect,useMemo,useRef,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {invoiceCheckoutHref} from "../components/commerce/invoice-links";
-import {ArrowLeft,ArrowRight,Loader2,ShieldCheck} from "lucide-react";
+import {ArrowLeft,ArrowRight,ShieldCheck} from "lucide-react";
 import {OrderConfirmation,CommercePanel,CommerceCheckoutFrame,CheckoutColumns,primary} from "@/components/shared-commerce/CommerceUI";
 import {Panel} from "@/components/design-system/Panel";
 import {ServiceDomainChoice,type DomainChoice} from "./ui/ServiceDomainChoice";
@@ -166,7 +167,7 @@ export function ServiceCheckout(){
             <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
               <Link href="/client/order" className="inline-flex items-center gap-2 text-sm font-medium text-[#0064E0]"><ArrowLeft className="h-4 w-4"/>Change plan</Link>
               <button type="button" disabled={!canReview} onClick={()=>{void review();}} className={actionClass}>
-                {working?<Loader2 className="h-4 w-4 animate-spin"/>:null}
+                {working?<CloudLoader size={20} contrast/>:null}
                 Review order <ArrowRight className="h-4 w-4"/>
               </button>
             </div>
@@ -209,7 +210,7 @@ export function ServiceCheckout(){
                 <ArrowLeft className="h-4 w-4"/>{compute?"Edit SSH key":"Edit domain"}
               </button>
               <button type="submit" disabled={!agreed||working||!quote} className={actionClass}>
-                {working?<Loader2 className="h-4 w-4 animate-spin"/>:null}
+                {working?<CloudLoader size={20} contrast/>:null}
                 Confirm order <ArrowRight className="h-4 w-4"/>
               </button>
             </div>
