@@ -134,7 +134,7 @@ def current(message):
         except (KeyError,ValueError,TypeError,AttributeError,signing.BadSignature):return False
     if key=="refund":
         from payments.models import Transaction
-        from payments.refund_authority import original_authorized
+        from payments.refund_authority import verified_collection
         match=re.fullmatch(r"refund:([1-9][0-9]{0,18}):confirmed",event)
         if not match:return False
         row=Transaction.objects.select_related("client","gateway").filter(pk=int(match[1]),transaction_type="refund",status="successful").first()
@@ -142,7 +142,7 @@ def current(message):
         meta=row.metadata
         if not isinstance(meta,dict) or meta.get("provider_api_verified") is not True:return False
         original=Transaction.objects.filter(pk=meta.get("original_payment_id"),client_id=row.client_id,invoice_id=row.invoice_id,gateway_id=row.gateway_id).first()
-        return bool(original and original_authorized(original,row.gateway) and AuditLog.objects.filter(
+        return bool(original and verified_collection(original,row.gateway) and AuditLog.objects.filter(
             action="refund_ledger_recorded",entity_type="Transaction",entity_id=str(row.pk),
             details__refund_id=meta.get("provider_refund_id"),details__currency=row.currency).exists())
     if key=="domain_expired":

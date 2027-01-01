@@ -21,7 +21,7 @@ EVENTS = {
  "domain_expiry_week": ("Your domain expires soon", "Renew domain", "/client/domains", True),
  "domain_expired": ("Your domain has expired", "Review domain", "/client/domains", True),
  "hosting_ready": ("Your hosting is ready", "Manage hosting", "/client/services", True),
- "vps_ready": ("Your cloud server is ready", "Manage services", "/client/services", False),
+ "vps_ready": ("Your cloud server is ready", "Manage services", "/client/services", True),
  "ssl_ready": ("Your SSL certificate is ready", "View services", "/client/services", False),
  "email_ready": ("Your business email is ready", "Manage services", "/client/services", False),
  "service_delayed": ("We’re working on your service", "Track order", "/client/orders", True),

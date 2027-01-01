@@ -9,8 +9,8 @@ import {CheckoutColumns,CheckoutSummary} from "./ui/CheckoutSections";
 import {CommerceCheckoutFrame,CommercePanel,primary,OrderConfirmation} from "@/components/shared-commerce/CommerceUI";
 
 import {authApi, clientApi, type AccountProfile, type CheckoutQuote} from "@/lib/api/endpoints";
-import {formatPlanAmount} from "../data/client-order-data";
-import {cartSelectionId, readCart, removeFromCart, type CartSelection} from "./cart-selections";
+import {formatPlanAmount,loadSellablePlans} from "../data/client-order-data";
+import {cartCheckoutHref, cartSelectionId, readCart, removeFromCart, type CartSelection} from "./cart-selections";
 
 type ServiceSelection = Extract<CartSelection, {kind:"service"}>;
 type OrderResult = {invoice?: {id:number; public_id?:string; public_reference?:string; invoice_number:string}};
@@ -37,6 +37,14 @@ export function ServiceCartCheckout() {
       const [items, account] = await Promise.all([readCart(), authApi.profile()]);
       if (!items.length || items.some(item => item.kind !== "service")) throw Error("Only service selections are supported.");
       const services = items.filter((item):item is ServiceSelection => item.kind === "service");
+      if(services.length===1){
+        const item=services[0];
+        const plan=(await loadSellablePlans()).find(row=>row.id===item.plan);
+        if(plan?.productType==="vps"){
+          if(active)router.replace(cartCheckoutHref(item));
+          return;
+        }
+      }
       const fingerprint = JSON.stringify([account.email, services]);
       const previous = JSON.parse(sessionStorage.getItem("octalve-service-cart-review") ?? "null");
       const id = previous?.fingerprint === fingerprint && typeof previous.id === "string" ? previous.id : crypto.randomUUID();

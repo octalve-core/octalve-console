@@ -2,6 +2,7 @@
 import {useEffect,useState,type FormEvent} from "react";
 import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 import {api} from "@/lib/api/client";
+import {FinancialExceptionReview} from "./PaystackLiveBinding";
 import type {DraftConnection} from "./connection-readback";
 type Status={binding_available:boolean;gateway_state:string;connections:{id:string}[]};
 export function AlternativeGatewayBinding({connection}:{connection:DraftConnection}){
@@ -30,6 +31,7 @@ export function AlternativeGatewayBinding({connection}:{connection:DraftConnecti
  <label className="flex gap-2 text-xs"><input type="checkbox" name="accept" required/>Authorize live collection on this connection. I have configured the provider webhook.</label>
  <button disabled={busy} className="min-h-11 rounded-lg bg-console-primary px-3 text-sm text-white disabled:opacity-50">{busy?"Verifying…":"Bind live gateway"}</button>
  </form>:null}
+ {status?.gateway_state==="live_bound"?<FinancialExceptionReview key={connection.adapter_key} gateway={connection.adapter_key}/>:null}
  {message?<p role="status" className="text-xs">{message}</p>:null}
  </section>;
 }

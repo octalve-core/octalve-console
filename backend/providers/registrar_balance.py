@@ -29,7 +29,7 @@ def _stored(row):
 
 
 def snapshot(row):
-    if row.state != "draft" or row.adapter_key not in ("spaceship", "dynadot", "nira"):
+    if row.state != "draft" or row.adapter_key not in ("spaceship", "dynadot", "nira", "opensrs", "namecheap"):
         return None
     if row.adapter_key in ("spaceship", "nira"):
         return {"state": "unsupported"}
@@ -69,7 +69,7 @@ def run_due(limit=2):
     from .modern_registrar_inventory import dynadot_balances
     if not (qualified_vault() and settings.CLOUD_PROVIDER_CONNECTION_WRITES_ENABLED):
         return {"registrar_balance_checked": 0, "registrar_balance_unavailable": 0}
-    candidates = list(IntegrationConnection.objects.filter(adapter_key="dynadot",
+    candidates = list(IntegrationConnection.objects.filter(adapter_key__in=("dynadot", "opensrs", "namecheap"),
         environment="live", state="draft").order_by("pk")[:50])
     receipts = verification_receipts(candidates)
     due = []
@@ -92,8 +92,16 @@ def run_due(limit=2):
             verify_chain(row)
             version = IntegrationCredentialVersion.objects.select_related("connection").get(
                 connection=row, version=row.current_version, revoked_at__isnull=True)
-            balances = dynadot_balances(unseal_version(version))
-        except (VaultUnavailable, ProviderReadbackFailed, IntegrationCredentialVersion.DoesNotExist):
+            keys = unseal_version(version)
+            if row.adapter_key == "opensrs":
+                from .opensrs_execution import OpenSRS
+                balances = {"USD": str(OpenSRS(row.public_settings, keys).balance("USD"))}
+            elif row.adapter_key == "namecheap":
+                from .namecheap_live import Namecheap
+                balances = {"USD": str(Namecheap(row.public_settings, keys["api_key"]).balance("USD"))}
+            else:
+                balances = dynadot_balances(keys)
+        except (VaultUnavailable, ProviderReadbackFailed, KeyError, ValueError, TypeError, ArithmeticError, IntegrationCredentialVersion.DoesNotExist):
             balances = None
         with transaction.atomic():
             current = IntegrationConnection.objects.select_for_update().filter(pk=row.pk,

@@ -20,6 +20,9 @@ def close(user,public_id,password,totp):
     try:
         if not enabled(): raise ExceptionRefused()
         original=Transaction.objects.select_related("gateway").get(public_id=UUID(public_id),transaction_type="payment")
+        if original.gateway and original.gateway.code in ("monnify", "flutterwave"):
+            from .alternative_cases import close_alternative
+            return close_alternative(user, original, password, totp)
         if not original_authorized(original,original.gateway) or not original.metadata.get("financial_exception_review_required"):
             raise ExceptionRefused()
         check_mutation(user,password,totp)
@@ -71,5 +74,5 @@ def close(user,public_id,password,totp):
             locked.save(update_fields=["metadata","updated_at"])
             AuditLog.objects.create(actor=user,action="payment_exception_closed",entity_type="Transaction",entity_id=str(locked.pk),entity_name="Paystack financial exception",details=receipt)
         return {"state":"closed","fulfillment_hold_retained":not clear}
-    except (ExceptionRefused,ValueError,KeyError,TypeError,Transaction.DoesNotExist,PaymentGateway.DoesNotExist,DatabaseError):
+    except (ExceptionRefused,ValueError,KeyError,TypeError,ArithmeticError,AttributeError,Transaction.DoesNotExist,PaymentGateway.DoesNotExist,DatabaseError):
         raise ExceptionRefused("Case cannot be closed until all financial evidence is reconciled.") from None

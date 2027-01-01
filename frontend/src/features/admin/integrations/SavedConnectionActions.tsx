@@ -2,6 +2,7 @@
 import {CredentialInput,AuthenticatorInput} from "@/components/design-system/CredentialFields";
 import {useState,type FormEvent,type ReactNode} from "react";
 import {api} from "@/lib/api/client";
+import {ComputeInventory} from "./ComputeInventory";
 import {HostingSupplierPolicy} from "./HostingSupplierPolicy";
 import {MailSenderPolicy} from "./MailSenderPolicy";
 import {AlternativeGatewayBinding} from "./AlternativeGatewayBinding";
@@ -55,7 +56,34 @@ export function SavedConnectionActions({connection,onVerified}:{
    {failed?<AlertTriangle aria-hidden="true" className="mr-1 inline h-4 w-4"/>:null}{message}</p>:null}
  </form>;
  if(connection.verification_status!=="verified")return verification;
- return <>{["cloudflare-registrar-live","resellerclub","namecheap"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<><RegistrarExecutionPolicy connection={connection}/><OptionalAction title="Reauthorize existing domain"><RegistrarReauthorization connection={connection}/></OptionalAction></>:null}{connection.adapter_key==="cloudflare-registrar-live"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Registration status"><RegistrarRegistrationReview connection={connection}/></OptionalAction>:null}{connection.adapter_key==="resellerclub"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Supplier pricing and publication"><RegistrarRatePublication connection={connection}/></OptionalAction>:null}{["flutterwave","monnify"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<AlternativeGatewayBinding connection={connection}/>:null}{connection.adapter_key==="paystack"&&connection.environment==="live"&&connection.verification_status==="verified"?<PaystackLiveBinding connection={connection} onSaved={onVerified}/>:null}{["brevo","resend"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<MailSenderPolicy connection={connection} onSaved={onVerified}/>:null}{hosting&&connection.hosting_policy_available===true&&connection.environment==="live"&&connection.verification_status==="verified"?<HostingSupplierPolicy connection={connection} onSaved={onVerified}/>:null}<OptionalAction title="Recheck provider access">{verification}</OptionalAction></>;
+ return <>{connection.adapter_key==="nira"?<RegistryCheck connection={connection}/>:null}{connection.environment==="live"&&["digitalocean","hetzner","vultr"].includes(connection.adapter_key)?<ComputeInventory connection={connection}/>:null}{["cloudflare-registrar-live","resellerclub","namecheap","opensrs","spaceship","dynadot"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<><RegistrarExecutionPolicy connection={connection}/><OptionalAction title="Reauthorize existing domain"><RegistrarReauthorization connection={connection}/></OptionalAction></>:null}{connection.adapter_key==="cloudflare-registrar-live"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Registration status"><RegistrarRegistrationReview connection={connection}/></OptionalAction>:null}{connection.adapter_key==="resellerclub"&&connection.environment==="live"&&connection.verification_status==="verified"?<OptionalAction title="Supplier pricing and publication"><RegistrarRatePublication connection={connection}/></OptionalAction>:null}{["flutterwave","monnify"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<AlternativeGatewayBinding connection={connection}/>:null}{connection.adapter_key==="paystack"&&connection.environment==="live"&&connection.verification_status==="verified"?<PaystackLiveBinding connection={connection} onSaved={onVerified}/>:null}{["brevo","resend"].includes(connection.adapter_key)&&connection.environment==="live"&&connection.verification_status==="verified"?<MailSenderPolicy connection={connection} onSaved={onVerified}/>:null}{hosting&&connection.hosting_policy_available===true&&connection.environment==="live"&&connection.verification_status==="verified"?<HostingSupplierPolicy connection={connection} onSaved={onVerified}/>:null}<OptionalAction title="Recheck provider access">{verification}</OptionalAction></>;
+}
+
+function RegistryCheck({connection}:{connection:DraftConnection}){
+ const [busy,setBusy]=useState(false),[result,setResult]=useState(""),[error,setError]=useState(false);
+ async function check(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(busy)return;
+  const form=event.currentTarget,fields=new FormData(form),domain=String(fields.get("domain")??"").toLowerCase().trim();
+  const body={registry_domain:domain,confirm_password:String(fields.get("password")??""),totp_code:String(fields.get("totp")??"")};
+  form.reset();setBusy(true);setResult("");setError(false);
+  try{
+   const r=await api.post<Receipt>("/providers/connections/"+encodeURIComponent(connection.id)+"/verify/",body);
+   if(r.verified!==true||r.adapter_key!=="nira"||r.credential_version!==connection.credential_version||
+      r.evidence.domain!==domain||typeof r.evidence.available!=="boolean"||r.execution_enabled!==false)throw Error();
+   setResult(domain+(r.evidence.available?" is available":" is unavailable")+". Registry check only. No reservation was made.");
+  }catch{setError(true);setResult("Check the domain, registry access and authenticator code.");}
+  finally{setBusy(false);}
+ }
+ const field="mt-1 min-h-11 w-full rounded-lg border border-console-line bg-white px-3 text-sm";
+ return <form onSubmit={check} className="space-y-3 rounded-lg border border-console-line p-3">
+  <h4 className="text-sm font-medium">Check a Nigerian domain</h4>
+  <label className="block text-xs">Domain<input name="domain" required autoComplete="off" maxLength={70} placeholder="example.com.ng" className={field}/></label>
+  <CredentialInput label="Current password" name="password" required autoComplete="current-password" className={field}/>
+  <AuthenticatorInput name="totp" label="Authenticator code"/>
+  <button type="submit" disabled={busy} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{busy?"Checking…":"Check availability"}</button>
+  {result?<p role={error?"alert":"status"} className={error?"text-xs text-rose-700":"text-xs text-console-ink"}>{result}</p>:null}
+ </form>;
 }
 
 function RegistrarRegistrationReview({connection}:{connection:DraftConnection}){
@@ -86,7 +114,7 @@ function RegistrarExecutionPolicy({connection}:{connection:DraftConnection}){
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(working)return;const form=event.currentTarget,fields=new FormData(form);
   const data={registration:fields.get("operation")==="enable",dedicated_account:fields.get("dedicated")==="on",
-    ...(["resellerclub","namecheap"].includes(connection.adapter_key)?{nameservers:String(fields.get("nameservers")||"").split(/[,\s]+/).filter(Boolean).map(s=>s.toLowerCase())}:{}),
+    ...(["resellerclub","namecheap","opensrs","spaceship","dynadot"].includes(connection.adapter_key)?{nameservers:String(fields.get("nameservers")||"").split(/[,\s]+/).filter(Boolean).map(s=>s.toLowerCase())}:{}),
     confirm_password:String(fields.get("password")||""),totp_code:String(fields.get("totp")||"")};
   form.reset();setWorking(true);setFailed(false);setMessage("");
   try{const result=await api.post<{registration_enabled:boolean}>("/providers/connections/"+encodeURIComponent(connection.id)+"/registrar-policy/",data);
@@ -98,8 +126,8 @@ function RegistrarExecutionPolicy({connection}:{connection:DraftConnection}){
  <h4 className="text-sm font-medium">Live registration authority</h4>
  <p className="text-xs text-console-muted">Allows real purchases for supported standard domains after verified payment.</p>
  <label className="block text-xs">Registration policy<select name="operation" required className={field}><option value="disable">Disabled</option><option value="enable">Enable paid registration</option></select></label>
- {["resellerclub","namecheap"].includes(connection.adapter_key)?<label className="block text-xs">Initial nameservers (comma-separated, at least two)<input name="nameservers" required placeholder="ns1.example.com, ns2.example.com" className={field}/></label>:null}
- <label className="flex gap-2 text-xs"><input name="dedicated" type="checkbox" required/>This is a dedicated registrar account controlled by Octalve; no competing out-of-band registration requests.{connection.adapter_key==="namecheap"?" Supplier-side automatic renewal is disabled.":""}</label>
+ {["resellerclub","namecheap","opensrs","spaceship","dynadot"].includes(connection.adapter_key)?<label className="block text-xs">Initial nameservers (comma-separated, at least two)<input name="nameservers" required placeholder="ns1.example.com, ns2.example.com" className={field}/></label>:null}
+ <label className="flex gap-2 text-xs"><input name="dedicated" type="checkbox" required/>I confirm Octalve controls this dedicated account and orders run only through this console.{connection.adapter_key==="spaceship"?" I checked the available balance. Spaceship does not report it here.":["namecheap","dynadot"].includes(connection.adapter_key)?" Supplier automatic renewal is disabled.":""}</label>
  <CredentialInput label="Current password" name="password" required autoComplete="current-password" className={field}/>
  <AuthenticatorInput name="totp" label="Authenticator code"/>
  <button type="submit" disabled={working} className="min-h-11 rounded-lg border border-console-line px-3 text-xs">{working?"Saving…":"Save registrar authority"}</button>

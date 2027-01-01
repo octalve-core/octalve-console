@@ -11,7 +11,10 @@ router.register(r'providers', ProviderViewSet, basename='provider')
 router.register(r'packages', ProviderPackageViewSet, basename='provider-package')
 router.register(r'logs', ProviderLogViewSet, basename='provider-log')
 
+from .compute_inventory import configure as configure_compute
+
 urlpatterns = [
+    path("connections/<uuid:connection_id>/compute/",configure_compute,name="compute-inventory"),
     path("int01/cloudflare/probe/",cloudflare_int01_views.probe,name="int01-cloudflare-probe"),
     path("security/stepup/",connection_security_views.status,name="provider-security-status"),
     path("security/stepup/enroll/",connection_security_views.enroll,name="provider-security-enroll"),

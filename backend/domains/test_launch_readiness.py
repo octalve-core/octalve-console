@@ -384,8 +384,17 @@ class RegistrarLaunchTests(TestCase):
             self.assertEqual(live.selected_nameservers(row),config["nameservers"])
             with self.assertRaises(live.ResellerClubUnavailable):live.selected_nameservers(row,["invalid"])
             basket=live_cart.quote_cart(self.owner,[{"domain":"rc-bulk.com","years":1,"nameservers":custom}],[])
-            self.assertEqual(signing.loads(basket["quote"],salt=live_cart.CART_SALT)["domains"][0]["nameservers"],custom)
+            from .checkout_quotes import decode_quote
+            self.assertEqual(decode_quote(basket["quote"],salt=live_cart.CART_SALT)["domains"][0]["nameservers"],custom)
+            with self.assertRaises(signing.BadSignature):
+                signing.loads(basket["quote"],salt=live_cart.CART_SALT)
+            with self.assertRaises(signing.BadSignature):
+                decode_quote(basket["quote"],salt=live.SALT)
             q=live.quote(self.owner,"rc-fixture.com",nameservers=custom)
+            with self.assertRaises(signing.BadSignature):
+                signing.loads(q["quote"],salt=live.SALT)
+            with self.assertRaises(signing.BadSignature):
+                live.accept(self.owner,q["quote"][:18]+"!"+q["quote"][19:],contact)
             a=live.accept(self.owner,q["quote"],contact)
             d=Domain.objects.get(domain_name="rc-fixture.com")
             self.assertEqual(live.transition(d.pk),"held")
@@ -399,9 +408,22 @@ class RegistrarLaunchTests(TestCase):
             self.assertEqual(live.transition(d.pk),"processed")
             d.refresh_from_db();self.assertEqual(d.status,"active")
             self.assertEqual(d.provider_domain_id,"13")
+            from providers.connection_views import supplier_in_flight
+            self.assertFalse(supplier_in_flight(row))
+            # A missing JSON key must allow the first renewal. An existing queued
+            # invoice must not be selected again, on either SQLite or PostgreSQL.
+            d.auto_renew=True
+            d.save(update_fields=["auto_renew"])
+            with patch.object(renew.timezone,"now",return_value=now+relativedelta(years=1,days=-10)):
+                with patch.object(renew, "create_invoice") as issue:
+                    self.assertEqual(renew.run_due_invoice(),"processed")
+                    issue.assert_called_once_with(d,automatic=True)
             # A renewal invoice is idempotent and no extension occurs until paid.
             result=renew.create_invoice(d);d.refresh_from_db()
             self.assertEqual(renew.create_invoice(d),result)
+            self.assertTrue(supplier_in_flight(row))
+            with patch.object(renew.timezone,"now",return_value=now+relativedelta(years=1,days=-10)):
+                self.assertIsNone(renew.run_due_invoice())
             inv=Invoice.objects.get(public_id=result["invoice_public_id"])
             self.assertEqual(renew.advance(inv.pk),"held");self.supplier.renew.assert_not_called()
             settle(inv,"12346")

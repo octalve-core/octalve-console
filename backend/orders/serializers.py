@@ -102,6 +102,12 @@ def require_hosting_domains(items):
     """Final checkout requires a selected hostname; DNS ownership is a separate gate."""
     seen=set()
     for item in items:
+        if item.get("item_type") == "vps":
+            from providers.compute_api import public_key
+            try:
+                item["config"] = {"ssh_public_key": public_key(item["config"]["ssh_public_key"])}
+            except (KeyError, TypeError, ValueError):
+                raise serializers.ValidationError("Provide a public Ed25519 or RSA (3072-bit or stronger) SSH key.") from None
         if item.get('item_type')!='hosting':
             continue
         name=item.get('domain_name') or ''
@@ -179,6 +185,19 @@ class CreateOrderSerializer(serializers.Serializer):
                     ).first())
                     if not mapping or not inventory:
                         raise serializers.ValidationError('Hosting supplier is not currently available.')
+                    if plan.product.product_type == "vps":
+                        from providers.compute_inventory import approved, ERRORS
+                        if len(value) != 1 or item['quantity'] != 1:
+                            raise serializers.ValidationError("Check out one VPS at a time so each server has its own SSH key.")
+                        try:
+                            policy, _ = approved(inventory)
+                            if policy["package"] != mapping.provider_package_id:
+                                raise ValueError()
+                            item["compute_policy"] = policy
+                        except ERRORS:
+                            raise serializers.ValidationError("Refresh the VPS package and current supplier authorization.") from None
+                    elif inventory.provider.config.get("compute_connection_id"):
+                        raise serializers.ValidationError("Server packages require a VPS product.")
                     if inventory.provider.config.get('hosting_vault_connection_id'):
                         from providers.hosting_runtime import load_hosting_connection
                         from providers.connection_vault import VaultUnavailable

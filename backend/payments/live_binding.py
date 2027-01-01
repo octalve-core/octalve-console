@@ -98,6 +98,42 @@ def resolve_webhook_key(gateway):
     if not resolved:return None
     return resolved[1].get("webhook_secret" if gateway.code=="flutterwave" else "api_secret" if gateway.code=="monnify" else "secret_key")
 
+def retire_expired_test_intents(gateway, actor):
+    """Called under the gateway lock. No inference about live payment status."""
+    from billing.models import Invoice
+    from django.utils import timezone
+    from .domain_pilot_scope import PILOT, CART
+    from .models import Transaction
+    if (gateway.code != "paystack" or gateway.status != "test" or not gateway.test_mode
+            or not isinstance(gateway.config, dict) or set(gateway.config) != {SOURCE_KEY, VERSION_KEY}):
+        return
+    # Require a genuine sandbox pointer. Never act on an unclassified payment.
+    if not IntegrationConnection.objects.filter(pk=gateway.config[SOURCE_KEY], adapter_key="paystack",
+                                                environment="test").exists():
+        return
+    now = timezone.now()
+    candidates = PaymentIntent.objects.select_for_update().filter(gateway=gateway, status="pending",
+        expires_at__lt=now, metadata={"checkout_state":"confirmed"}).order_by("pk")[:100]
+    for intent in candidates:
+        invoice = Invoice.objects.select_for_update().get(pk=intent.invoice_id)
+        order = invoice.order
+        if (not order or order.status!="pending_payment" or order.paid_at or invoice.status!="unpaid"
+                or invoice.paid_at or invoice.amount_paid != 0 or invoice.amount_due != invoice.total
+                or intent.amount != invoice.total or intent.currency != invoice.currency
+                or intent.client_id != invoice.client_id or order.client_id != intent.client_id
+                or not any(invoice.metadata.get(k) is True and isinstance(order.metadata.get(k),dict)
+                           for k in (CART, PILOT))
+                or Transaction.objects.filter(invoice=invoice).exists()
+                or WebhookEvent.objects.filter(gateway=gateway, is_verified=True,
+                                                payload__reference=intent.reference).exists()):
+            continue
+        intent.status = "expired"
+        intent.save(update_fields=["status"])
+        AuditLog.objects.create(actor=actor, action="test_checkout_expired_at_live_binding",
+            entity_type="PaymentIntent", entity_id=str(intent.pk), entity_name="Paystack test checkout",
+            details={"invoice":invoice.pk, "gateway":gateway.pk, "expired_at":intent.expires_at.isoformat()})
+
+
 @api_view(["GET","POST"])
 @permission_classes([InternalSupplierAuthority])
 @throttle_classes([VaultMutationThrottle])
@@ -134,6 +170,7 @@ def admin_live_binding(request, gateway_code="paystack"):
             if gateway:
                 if gateway.encrypted_secret_key or gateway.encrypted_webhook_secret:
                     raise PermissionDenied("Existing legacy gateway requires separate reconciliation.")
+                retire_expired_test_intents(gateway, request.user)
                 if PaymentIntent.objects.filter(gateway=gateway,status__in=("pending","processing")).exists() or WebhookEvent.objects.filter(gateway=gateway,is_verified=True,is_processed=False).exists():
                     raise PermissionDenied("Resolve outstanding payment intents and signed events before changing gateway authority.")
                 if not gateway.test_mode and gateway.config.get(SOURCE_KEY)!=str(row.pk):

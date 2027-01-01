@@ -21,7 +21,7 @@ class AlternativeUnavailable(ValueError):
 
 
 @sensitive_variables()
-def packet(method, url, *, headers, body=None, params=None):
+def packet(method, url, *, headers, body=None, params=None, max_bytes=65536):
     response = None
     try:
         response = requests.request(method, url, headers={**headers, "Accept": "application/json"},
@@ -29,8 +29,8 @@ def packet(method, url, *, headers, body=None, params=None):
                                     allow_redirects=False, verify=True)
         if response.status_code not in (200, 201):
             raise AlternativeUnavailable()
-        raw = response.raw.read(65537, decode_content=True)
-        if len(raw) > 65536:
+        raw = response.raw.read(max_bytes+1, decode_content=True)
+        if len(raw) > max_bytes:
             raise AlternativeUnavailable()
         value = json.loads(raw.decode("utf-8"), parse_float=Decimal)
         if not isinstance(value, dict):

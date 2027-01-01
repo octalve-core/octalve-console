@@ -27,7 +27,13 @@ def _namecheap_check(connection, credentials, domain):
     return Namecheap(connection.public_settings, credentials["api_key"]).live_domain_check(domain)
 
 
-LIVE_AVAILABILITY_ADAPTERS = {"cloudflare-registrar-live": _cloudflare_check,"resellerclub":_resellerclub_check,"namecheap":_namecheap_check}
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS, adapter as commercial_adapter
+
+def _commercial_check(connection, credentials, domain):
+    return commercial_adapter(connection, credentials).live_domain_check(domain)
+
+
+LIVE_AVAILABILITY_ADAPTERS = {**dict.fromkeys(ASYNC_REGISTRARS,_commercial_check),"cloudflare-registrar-live": _cloudflare_check,"resellerclub":_resellerclub_check,"namecheap":_namecheap_check}
 
 
 def query_published_registrar(route, domain):

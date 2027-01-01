@@ -153,6 +153,10 @@ def checkout_issue(items,user=None):
         from domains.live_registration import checkout_readiness
         if not all(checkout_readiness(user,name)["available"] for name in domains):
             return "Domain checkout is temporarily unavailable. Your cart selections are saved; no payment has been initiated."
+    from catalog.models import Plan
+    service_plans = [x["plan"] for x in items if x["kind"] == "service"]
+    if service_plans and Plan.objects.filter(pk__in=service_plans, product__product_type="vps").exists():
+        return None if len(items) == 1 else "Check out a VPS separately to assign its SSH key."
     service_domains=[item.get("domain") for item in items if item["kind"]=="service"]
     if any(not name for name in service_domains):
         return "Choose an existing domain or register a new domain for each hosting package."

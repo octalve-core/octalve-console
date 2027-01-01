@@ -1,0 +1,17 @@
+**
+!backend/
+!backend/**
+**/.env*
+**/*.env
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.sqlite*
+**/media/
+**/uploads/
+**/logs/
+**/.venv/
+**/.vercel/
+**/__pycache__/
+**/*.log

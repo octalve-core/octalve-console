@@ -75,6 +75,12 @@ def _hold(service, *, allow_cancellation=False):
         or (not allow_cancellation and (service.metadata.get("hosting_cancellation_v1") or ServiceActionLog.objects.filter(service=service,action="cancel",details__state="pending_review").exists())))
 
 def _authority(service,operation,*,allow_cancellation=False):
+    if service.service_type=="vps" and not allow_cancellation and operation in ("suspend","restore"):
+        from provisioning.compute import binding, Power, enabled as compute_enabled
+        if not compute_enabled() or not service.client.is_active or _hold(service):
+            raise RenewalRefused("Protected server.")
+        proof, provider, row = binding(service)
+        return proof, provider, row, Power(service, row)
     if service.service_type!="hosting" or not service.client.is_active or _hold(service,allow_cancellation=allow_cancellation):
         raise RenewalRefused("Protected or unavailable hosting service.")
     proof=VerifiedHostingBinding.objects.filter(service=service,revoked_at__isnull=True,
@@ -182,8 +188,9 @@ def _complete(service_id,invoice_id,expected,observed):
         service.suspended_at=None
         service.suspension_reason=None
         ServiceSuspension.objects.filter(service=service,unsuspended_at__isnull=True,reason="Octalve verified nonpayment").update(unsuspended_at=timezone.now())
-        proof.confirmed_at=timezone.now()
-        proof.save(update_fields=["confirmed_at"])
+        if service.service_type == "hosting":
+            proof.confirmed_at=timezone.now()
+            proof.save(update_fields=["confirmed_at"])
     service.metadata={**service.metadata,FENCE:{"state":"confirmed","grant":pending["grant"]}}
     service.save(update_fields=["status","suspension_reason","suspended_at","metadata","updated_at"])
     OPanelLaunchGrant.objects.filter(service=service,consumed_at__isnull=True).update(consumed_at=timezone.now())
@@ -194,7 +201,7 @@ def _complete(service_id,invoice_id,expected,observed):
     from settings_registry.models import EmailTemplate
     specific="hosting_suspended" if operation=="suspend" else "hosting_restored"
     generic="service_suspended" if operation=="suspend" else "service_restored"
-    chosen=specific if EmailTemplate.objects.filter(key=specific,is_active=True).exists() else generic
+    chosen=specific if service.service_type=="hosting" and EmailTemplate.objects.filter(key=specific,is_active=True).exists() else generic
     _transactional_event(f"hosting_lifecycle:{service.pk}:{expected['marker'].rsplit('-',1)[-1]}:{operation}",
         chosen,service.client,
         {"service.label":service.label,"invoice.number":str(invoice.invoice_number)})

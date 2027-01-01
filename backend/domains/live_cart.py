@@ -1,7 +1,9 @@
 """Live mixed registrar/shared-hosting basket, one invoice and durable per-line claims."""
 from decimal import Decimal
 from uuid import UUID
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.core import signing
+from .checkout_quotes import encode_quote, decode_quote
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction,DatabaseError
 from rest_framework.decorators import api_view,permission_classes,throttle_classes
@@ -68,21 +70,22 @@ def validate_selection(names,services):
 
 def quote_cart(user,names,services):
     names=validate_selection(names,services)
-    grants=[signing.loads(quote(user,name,years=years,**({"nameservers":ns} if ns is not None else {}))["quote"],salt=SALT) for name,years,ns in names]
+    grants=[decode_quote(quote(user,name,years=years,**({"nameservers":ns} if ns is not None else {}))["quote"],salt=SALT) for name,years,ns in names]
     with transaction.atomic():
         items=services_for(services);require_hosting_domains(items);snaps=service_snapshot(items)
     lines=[{"name":g["domain"],"amount":g["retail"],"kind":"domain","period":f"{g['years']} year"+("s" if g["years"]!=1 else "")} for g in grants]+[
         {"name":s["description"],"amount":s["unit_price"],"kind":"hosting","domain":s["domain_name"],"period":s["cycle_key"]} for s in snaps]
     total=sum(Decimal(x["amount"]) for x in lines)
     if total<=0 or total>Decimal("9999999999.99"):raise RegistrationRefused()
-    return {"quote":signing.dumps({"owner":user.pk,"domains":grants,"services":services,"snapshots":snaps,"total":str(total)},salt=CART_SALT),
-        "lines":lines,"total":str(total),"currency":"NGN"}
+    return {"quote":encode_quote({"owner":user.pk,"domains":grants,"services":services,"snapshots":snaps,"total":str(total)},salt=CART_SALT),
+        "lines":lines,"total":str(total),"currency":"NGN",
+        "privacy_domains":[g["domain"] for g in grants if g.get("privacy_required")]}
 
 @transaction.atomic
-def accept_cart(user,token,contact,checkout_id):
+def accept_cart(user,token,contact,checkout_id,*,privacy=False):
     if not enabled() or user.role!="client" or not user.is_active or not user.email_verified_at: raise RegistrationRefused()
     if not isinstance(token,str) or len(token)>65536: raise RegistrationRefused()
-    basket=signing.loads(token,salt=CART_SALT,max_age=300)
+    basket=decode_quote(token,salt=CART_SALT)
     if basket["owner"]!=user.pk:raise RegistrationRefused()
     key=str(UUID(checkout_id))
     contact=validate_contact(user,contact)
@@ -101,6 +104,11 @@ def accept_cart(user,token,contact,checkout_id):
         if g["owner"]!=user.pk or g["operation"]!="register" or not valid_years(g["years"]) or str(retail_for(p,"register",g["years"]))!=g["retail"] or p.metadata.get("published_registrar")!=g["route"] or p.metadata.get("published_registrar_cost_v1")!=g["cost"]:raise RegistrationRefused()
         row,_=load(g["route"])
         require_domain(g["domain"],row.adapter_key)
+        if row.adapter_key == "spaceship" and (privacy is not True or g.get("privacy_required") is not True):
+            raise RegistrationRefused("Confirm domain privacy before ordering.")
+        if row.adapter_key in ASYNC_REGISTRARS:
+            from providers.registrar_execution import validate_request
+            validate_request(row.adapter_key,contact)
         if row.adapter_key=="namecheap":
             from providers.namecheap_live import validate_contact as validate_namecheap_contact
             validate_namecheap_contact(contact)
@@ -115,7 +123,7 @@ def accept_cart(user,token,contact,checkout_id):
     claims=[]
     for g,p,row in rows:
         item=OrderItem.objects.create(order=order,item_type="domain",product_id=0,plan_id=0,billing_cycle_id=0,domain_name=g["domain"],description=g["domain"]+f" registration ({g['years']} year"+("s)" if g["years"]!=1 else ")"),unit_price=Decimal(g["retail"]),cycle_key=f"{g['years']}yr",months=12*g["years"])
-        claim=Domain.objects.create(client=user,domain_name=g["domain"],tld=p.tld,order_item=item,registration_type="register",registrar=row.adapter_key,status="pending",is_active=False,registration_date=None,auto_renew=False,registrant_contact=contact,metadata={KEY:{"state":"queued","grant":signing.dumps({**g,"order":order.pk,"item":item.pk,"account_id":account_id(row),"contact_digest":digest(contact)},salt=SALT)}})
+        claim=Domain.objects.create(client=user,domain_name=g["domain"],tld=p.tld,order_item=item,registration_type="register",registrar=row.adapter_key,status="pending",is_active=False,registration_date=None,auto_renew=False,registrant_contact=contact,metadata={KEY:{"state":"queued","grant":signing.dumps({**g,**({"privacy_consent": True} if row.adapter_key=="spaceship" else {}),"order":order.pk,"item":item.pk,"account_id":account_id(row),"contact_digest":digest(contact)},salt=SALT)}})
         claims.append({"domain_id":claim.pk,"item":item.pk})
     for s in snaps:
         OrderItem.objects.create(order=order,**{**s,"unit_price":Decimal(s["unit_price"])})
@@ -186,8 +194,8 @@ def checkout(request):
         if not isinstance(data,dict):raise RegistrationRefused()
         if set(data)=={"domains","services"}:
             return Response(quote_cart(request.user,data["domains"],data["services"]),headers=HEADERS)
-        if set(data)=={"quote","contact","checkout_id","consent"} and data["consent"] is True:
-            return Response(accept_cart(request.user,data["quote"],data["contact"],data["checkout_id"]),status=201,headers=HEADERS)
+        if set(data)-{"privacy"}=={"quote","contact","checkout_id","consent"} and data["consent"] is True:
+            return Response(accept_cart(request.user,data["quote"],data["contact"],data["checkout_id"],privacy=data.get("privacy")),status=201,headers=HEADERS)
         raise RegistrationRefused()
     except (RegistrationRefused,ResellerClubUnavailable,CloudflareINT01Denied,VaultUnavailable,DjangoValidationError,DatabaseError,KeyError,TypeError,ValueError,ArithmeticError,signing.BadSignature,IntegrationConnection.DoesNotExist,IntegrationCredentialVersion.DoesNotExist,TLDPricing.DoesNotExist):
         raise ValidationError("Live cart is unavailable or changed. No new payment was initiated.") from None

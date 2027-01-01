@@ -89,7 +89,7 @@ def finish(lane,token,result,failed=False):
     if state.get("lease")!=token:
         return
     # Only aggregate counters; never save arbitrary supplier payloads.
-    metrics={k:v for k,v in result.items() if k in ("enabled","processed","staged","completed","held","accepted","quarantined",
+    metrics={k:v for k,v in result.items() if k in ("compute_completed","compute_held","compute_enabled","enabled","processed","staged","completed","held","accepted","quarantined",
              "reconciled","issued","applied","reminders","suspended","restored","cancelled","terminated","recorded","expired","registrar_balance_checked","registrar_balance_unavailable","edge_checked","edge_unverified")
              and (type(v) is bool or type(v) is int and 0<=v<=10000)}
     state.update(lease="",lease_until="",completed_at=timezone.now().isoformat(),failed=bool(failed),metrics=metrics)
@@ -102,7 +102,12 @@ def run_lane(lane):
     elif lane=="staging":
         from provisioning.automatic_staging import run_due_staging as run_due
     elif lane=="provisioning":
-        from provisioning.automatic_dispatch import run_due_dispatch as run_due
+        from provisioning.automatic_dispatch import run_due_dispatch
+        from provisioning.compute import run_due as run_compute, enabled as compute_enabled
+        result = run_due_dispatch(1)
+        compute = run_compute(1)
+        return {**result, **compute, "compute_enabled": bool(compute_enabled()), "enabled": bool(result.get("enabled") or compute_enabled()), "held": result.get("held", 0) + compute["compute_held"],
+                "completed": result.get("completed", 0) + compute["compute_completed"]}
     elif lane=="mail":
         from settings_registry.mail_runtime import run_due_mail as run_due
     elif lane=="renewals":
@@ -120,7 +125,7 @@ def run_lane(lane):
         raise ValueError("Unknown worker lane.")
     return run_due(2 if lane=="usage" else 1 if lane in ("provisioning","mail","lifecycle","cancellation") else 5)
 
-def status():
+def status(*, include_remote=False):
     now=timezone.now()
     rows={x.key:_state(x) for x in Setting.objects.filter(group__key="cron",key__in=[PREFIX+x for x in LANES])}
     result=[]
@@ -132,7 +137,7 @@ def status():
             completed=None
         age=(now-completed).total_seconds() if completed and not timezone.is_naive(completed) else None
         maximum=2*INTERVALS[lane]+300
-        result.append({"lane":lane,"healthy":bool(enabled() and age is not None and 0<=age<=maximum and not state.get("failed") and state.get("metrics",{}).get("enabled") is not False),
+        result.append({"lane":lane,"healthy":bool((enabled() or include_remote) and age is not None and 0<=age<=maximum and not state.get("failed") and state.get("metrics",{}).get("enabled") is not False),
             "completed_at":state.get("completed_at"),"metrics":state.get("metrics",{})})
     return result
 

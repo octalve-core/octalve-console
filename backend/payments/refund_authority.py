@@ -22,9 +22,15 @@ REF=re.compile(r"^OCRF[0-9a-f]{32}$")
 STATES=("pending","processing","processed","failed","needs-attention")
 
 def original_authorized(original,gateway):
-    if not isinstance(original.metadata,dict):
+    # Money-moving requests and Paystack-specific case actions stay Paystack-only.
+    return bool(gateway and gateway.code == "paystack" and verified_collection(original, gateway))
+
+
+def verified_collection(original, gateway):
+    from .alternative_transport import EVENTS
+    if not gateway or gateway.code not in EVENTS or not isinstance(original.metadata, dict):
         return False
-    return (gateway.code=="paystack" and original.gateway_id==gateway.pk and original.transaction_type=="payment"
+    return (original.gateway_id==gateway.pk and original.transaction_type=="payment"
         and original.status=="successful" and original.currency=="NGN" and original.invoice_id
         and original.metadata.get("payment_mode")=="live"
         and original.metadata.get("provider_api_verified") is True
@@ -34,7 +40,7 @@ def original_authorized(original,gateway):
             amount=original.amount,currency=original.currency,metadata__payment_mode="live",
             metadata__gateway_binding=gateway.config).exists()
         and WebhookEvent.objects.filter(pk=original.metadata.get("signed_event_id"),gateway=gateway,
-            is_verified=True,is_processed=True,event_type="charge.success",payload__reference=original.reference,
+            is_verified=True,is_processed=True,event_type=EVENTS[gateway.code],payload__reference=original.reference,
             payload__remote_id=original.provider_reference,payload__binding=gateway.config,payload__mode="live").exists())
 
 def refund_rows(original):
@@ -52,9 +58,18 @@ def record_processed(original,proof,*,event_id=None):
         or proof["transaction_id"]!=original.provider_reference or type(proof["amount_minor"]) is not int
         or proof["amount_minor"]<=0):
         raise ExceptionRefused("Refund proof does not establish money movement.")
-    case=numeric_id(proof["case_id"])
+    code = original.gateway.code
+    prefix = {"paystack": "PSREF", "monnify": "MNREF", "flutterwave": "FWREF"}.get(code)
+    if not prefix:
+        raise ExceptionRefused("Unknown refund provider.")
+    if code == "monnify":
+        case = proof["case_id"]
+        if not isinstance(case, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", case):
+            raise ExceptionRefused("Invalid refund reference.")
+    else:
+        case = numeric_id(proof["case_id"])
     amount=Decimal(proof["amount_minor"])/100
-    reference=f"PSREF_{original.gateway_id}_{case}"
+    reference=f"{prefix}_{original.gateway_id}_{case}"
     prior=Transaction.objects.filter(reference=reference).first()
     if prior:
         if (prior.transaction_type!="refund" or prior.status!="successful" or prior.amount!=amount
@@ -72,7 +87,7 @@ def record_processed(original,proof,*,event_id=None):
         metadata={"original_payment_id":original.pk,"provider_api_verified":True,
                   "provider_refund_id":case,"signed_event_id":event_id})
     AuditLog.objects.create(actor=None,action="refund_ledger_recorded",entity_type="Transaction",
-        entity_id=str(row.pk),entity_name="Paystack refund ledger",details={"original_payment_id":original.pk,
+        entity_id=str(row.pk),entity_name=f"{code} refund ledger",details={"original_payment_id":original.pk,
         "refund_id":case,"amount_minor":proof["amount_minor"],"currency":original.currency})
     from settings_registry.mail_events import queue_refund
     queue_refund(row)
@@ -166,6 +181,9 @@ def request_refund(user,public_id,amount_minor,password,totp):
                 or locked.metadata.get("paystack_dispute_request_v1")):
                 raise ExceptionRefused("Existing payment exception requires review.")
             from domains.models import Domain
+            from orders.models import OrderItem
+            if OrderItem.objects.filter(order_id=locked.invoice.order_id,order__status="paid",item_type="vps",metadata__has_key="compute_attempt_v1").exists():
+                raise ExceptionRefused("Server creation is awaiting supplier confirmation.")
             if Domain.objects.filter(order_item__order_id=locked.invoice.order_id,
                 metadata__live_domain_registration_v1__state="uncertain").exists() or Domain.objects.filter(metadata__registrar_renewal_v1__invoice=locked.invoice_id,metadata__registrar_renewal_v1__state="uncertain").exists():
                 raise ExceptionRefused("Registrar dispatch outcome is unresolved.")

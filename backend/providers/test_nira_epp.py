@@ -29,9 +29,13 @@ class RegistrySocket:
         op=list(command)[0].tag
         tx=command.findtext(epp._tag("clTRID"))
         self.sent.append(op)
-        code="1000" if op==epp._tag("login") else "1500"
+        code="1500" if op==epp._tag("logout") else "1000"
+        result = ""
+        if op == epp._tag("check"):
+            result = ('<resData><chkData xmlns="'+epp.DOMAIN+'"><cd><name avail="1">'+
+                      getattr(self, "checked", "example.com.ng")+'</name></cd></chkData></resData>')
         if not self.success: code="2200"
-        self.data=self.frame('<response><result code="'+code+'"><msg>test</msg></result><trID><clTRID>'+
+        self.data=self.frame('<response><result code="'+code+'"><msg>test</msg></result>'+result+'<trID><clTRID>'+
             (tx if self.tx_match else "wrong")+'</clTRID><svTRID>registry-test</svTRID></trID></response>')
 
 
@@ -65,3 +69,17 @@ class EPPTests(SimpleTestCase):
             with self.assertRaises(epp.EPPUnavailable):
                 epp.verify_access({**self.settings,"registry_host":"other.example.net"},self.secrets,"live")
             connect.assert_not_called()
+
+    @patch.dict("os.environ",{"CLOUD_NIRA_EPP_LIVE_HOST":"registry.example.net"})
+    def test_read_only_domain_check_is_scoped_and_correlated(self):
+        sock = RegistrySocket()
+        with patch.object(epp, "_connect", return_value=sock):
+            reply=epp.verify_access(self.settings, self.secrets, "live", domain="example.com.ng")
+        self.assertTrue(reply["available"])
+        self.assertFalse(reply["execution_enabled"])
+        self.assertEqual(sock.sent,[epp._tag(x) for x in ("login","check","logout")])
+        with patch.object(epp,"_connect",return_value=RegistrySocket()),self.assertRaises(epp.EPPUnavailable):
+            epp.verify_access(self.settings, self.secrets, "live", domain="other.ng")
+        with patch.object(epp,"_connect") as conn,self.assertRaises(epp.EPPUnavailable):
+            epp.verify_access(self.settings, self.secrets, "live", domain="outside.example")
+        conn.assert_not_called()

@@ -194,6 +194,41 @@ def connection_detail(request, connection_id):
         return Response({"detail":"Connection registry is not available yet."},status=503)
     return Response(safe_connection(row,verification_receipts([row])),headers={"Cache-Control":"no-store"})
 
+def supplier_in_flight(row):
+    """Do not invalidate a paid grant or an uncertain write during routine rotation.
+
+    Revocation must remain available even when a supplier is offline.
+    """
+    if row.environment != "live":
+        return False
+    if row.adapter_key in ("digitalocean", "hetzner", "vultr"):
+        from orders.models import OrderItem
+        from services.models import Service
+        return OrderItem.objects.filter(item_type="vps", order__status="paid",
+            metadata__compute_order_v1__payload__policy__connection=str(row.pk)).exists() or Service.objects.filter(
+            service_type="vps", metadata__compute_resource_v1__payload__connection=str(row.pk),
+            metadata__hosting_lifecycle_v1__state="dispatched_uncertain").exists()
+    if row.adapter_key in ("resellerclub", "cloudflare-registrar-live", "namecheap", "opensrs", "spaceship", "dynadot"):
+        from django.core import signing
+        from django.db.models import Q
+        from domains.models import Domain
+        from domains.live_registration import KEY, SALT
+        active = Domain.objects.filter(registrar=row.adapter_key, management_kind="registrar").filter(
+            Q(metadata__live_domain_registration_v1__state="uncertain") |
+            Q(metadata__live_domain_registration_v1__state="queued", order_item__order__status="paid") |
+            Q(metadata__registrar_nameserver_change_v1__state="uncertain") |
+            Q(metadata__registrar_protection_change_v1__state="uncertain") |
+            Q(metadata__registrar_renewal_v1__state__in=["queued", "uncertain"]))
+        for metadata in active.values_list("metadata", flat=True).iterator(chunk_size=100):
+            try:
+                route = signing.loads(metadata[KEY]["grant"], salt=SALT)["route"]
+                if route["connection_id"] == str(row.pk) and route["credential_version"] == row.current_version:
+                    return True
+            except (signing.BadSignature, KeyError, TypeError, ValueError):
+                return True
+    return False
+
+
 @api_view(["POST"])
 @permission_classes([InternalSupplierAuthority])
 @throttle_classes([VaultMutationThrottle])
@@ -208,6 +243,8 @@ def rotate_connection(request, connection_id):
         if row.state!="draft":
             return Response({"detail":"Revoked connection cannot be rotated."},status=409)
         secrets=validate_secrets(row.adapter_key,data["secrets"],row.environment)
+        if supplier_in_flight(row):
+            return Response({"detail":"Reconcile pending supplier operations before rotating this credential."},status=409)
         next_version=row.current_version+1
         if next_version>65535:
             raise ValidationError({"detail":"Maximum credential versions reached."})

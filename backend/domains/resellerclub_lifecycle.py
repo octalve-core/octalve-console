@@ -1,5 +1,6 @@
 """Owner-bound registrar management. Supplier evidence, not local guesses."""
 from datetime import timedelta
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.core import signing
 from django.db import transaction,DatabaseError
 from django.utils import timezone
@@ -23,7 +24,7 @@ OTP="registrar_protection_otp_v1"
 def managed(domain):
     entry=domain.metadata[KEY]
     grant=signing.loads(entry["grant"],salt=SALT)
-    if (not enabled() or domain.registrar not in ("resellerclub","namecheap") or domain.management_kind!="registrar"
+    if (not enabled() or domain.registrar not in ("resellerclub","namecheap",*ASYNC_REGISTRARS) or domain.management_kind!="registrar"
         or entry.get("state")!="confirmed" or domain.client_id!=grant["owner"]
         or domain.domain_name!=grant["domain"] or not domain.order_item_id
         or domain.order_item_id!=grant["item"] or domain.order_item.order_id!=grant["order"]
@@ -35,7 +36,7 @@ def managed(domain):
     return entry,grant,row,secret,adapter
 
 def read(domain,entry,adapter,*,include_secret=False):
-    if domain.registrar=="namecheap":
+    if domain.registrar in ("namecheap",*ASYNC_REGISTRARS):
         if include_secret: raise RegistrationRefused()
         proof=adapter.domain_details(domain.domain_name,domain.provider_domain_id,domain.registrant_contact)
     else:
@@ -125,7 +126,7 @@ def handle(request,domain):
                 locked.auto_renew=data["enabled"];locked.save(update_fields=["auto_renew","updated_at"])
                 AuditLog.objects.create(actor=request.user,action="domain_renewal_preference",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"enabled":locked.auto_renew})
             return Response({"auto_renew":locked.auto_renew},headers=HEADERS)
-        if domain.registrar=="namecheap" and op!="nameservers": raise RegistrationRefused()
+        if domain.registrar in ("namecheap",*ASYNC_REGISTRARS) and op!="nameservers": raise RegistrationRefused()
         if op in ("request-otp","transfer-lock","change-auth-code","lock-status"):
             from .registrar_protection import perform
             return Response(perform(request.user,domain,entry,grant,row,secret,adapter,data),headers=HEADERS)
@@ -155,7 +156,7 @@ def handle(request,domain):
             locked.save(update_fields=["metadata","updated_at"])
             AuditLog.objects.create(actor=request.user,action="domain_nameservers_reserved",entity_type="Domain",entity_id=str(domain.pk),entity_name=domain.domain_name,details={"nameservers":desired})
         if load(grant["route"])[1]==secret:
-            if domain.registrar=="namecheap":
+            if domain.registrar in ("namecheap",*ASYNC_REGISTRARS):
                 adapter.change_nameservers(domain.domain_name,desired)
             else:
                 adapter.change_nameservers(domain.provider_domain_id,desired,otp)

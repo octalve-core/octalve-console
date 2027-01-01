@@ -5,6 +5,7 @@ accepted signed events, only bounded redacted gateway reference metadata is
 stored. No invoice/order, transaction or hosting service is changed here.
 Independent API readback is mandatory for settlement.
 """
+from decimal import Decimal
 import hashlib
 import json
 import re
@@ -37,7 +38,7 @@ def accept_signed_event(gateway_code, raw_body, headers):
     if not verify_webhook_signature(gateway_code, secret, headers, raw_body):
         raise WebhookRejected("Gateway signature could not be authenticated.")
     try:
-        packet = json.loads(raw_body.decode("utf-8"))
+        packet = json.loads(raw_body.decode("utf-8"), parse_float=Decimal)
     except (ValueError, UnicodeError) as exc:
         raise WebhookRejected("Webhook payload cannot be read.") from exc
     body_key="eventData" if gateway_code=="monnify" else "data"
@@ -50,6 +51,19 @@ def accept_signed_event(gateway_code, raw_body, headers):
             return record_signed(gateway,event,packet["data"])
         except ExceptionRefused:
             raise WebhookRejected("Financial notification not accepted.") from None
+    from .alternative_cases import MONNIFY_EVENTS, monnify_notice
+    if gateway_code == "monnify" and isinstance(event, str) and event in MONNIFY_EVENTS and not gateway.test_mode:
+        try:
+            return monnify_notice(gateway, event, packet[body_key])
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            raise WebhookRejected("Refund notification not accepted.") from None
+    if gateway_code == "monnify" and event == "SETTLEMENT" and not gateway.test_mode:
+        from .payouts import signed_monnify
+        try:
+            signed_monnify(gateway, packet[body_key])
+        except (ValueError, TypeError, KeyError, ArithmeticError):
+            raise WebhookRejected("Settlement data could not be verified.") from None
+        return None, False
     if event != COLLECTION_EVENTS[gateway_code]:
         return None, False
     body = packet[body_key]

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_UP
 from uuid import UUID
 
+from providers.registrar_execution import ADAPTERS as ASYNC_REGISTRARS
 from django.core import signing
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -195,8 +196,9 @@ def fresh_publication_quote(actor, connection_id, tld):
         if not ready():
             raise VaultUnavailable()
         domain = standard_pricing_candidate(tld, row.adapter_key)
-        if row.adapter_key=="namecheap":
-            proof = LIVE_AVAILABILITY_ADAPTERS["namecheap"](row,{"api_key":pricing_token(row)},domain)
+        if row.adapter_key=="namecheap" or row.adapter_key in ASYNC_REGISTRARS:
+            secret = pricing_token(row)
+            proof = LIVE_AVAILABILITY_ADAPTERS[row.adapter_key](row,secret if isinstance(secret,dict) else {"api_key":secret},domain)
             if proof.get("registrable") is not True:
                 raise ProviderReadbackFailed()
             currency=proof["currency"]
@@ -225,7 +227,7 @@ def fresh_publication_quote(actor, connection_id, tld):
                 "connection_updated_at":row.updated_at.isoformat(), "tld":tld, "currency":currency,
                 "registration_terms":terms,
                 **({"registration_term_costs":term_costs} if term_costs else {}),
-                **{op+"_cost":str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key in ("resellerclub","namecheap")}}
+                **{op+"_cost":str(value) for op,value in costs.items() if op!="transfer" or row.adapter_key in ("resellerclub","namecheap",*ASYNC_REGISTRARS)}}
     except (ValueError, TypeError, AttributeError, CloudflareINT01Denied, IntegrationConnection.DoesNotExist,
             IntegrationCredentialVersion.DoesNotExist, VaultUnavailable, ResellerClubUnavailable, ProviderReadbackFailed):
         raise ValidationError("Current supplier prices are unavailable. Check the selected registrar connection.") from None
@@ -357,7 +359,7 @@ def bulk_tld_import(request):
         checked_at = timezone.now().isoformat()
         if action == "preview":
             result = [[tld,item,{k:str(v) for k,v in costs.items()}] for tld,item,costs in prepared]
-            if len(prepared) == 1 and row.adapter_key in LIVE_AVAILABILITY_ADAPTERS and row.adapter_key!="namecheap":
+            if len(prepared) == 1 and row.adapter_key in LIVE_AVAILABILITY_ADAPTERS and row.adapter_key not in INVENTORY_ONLY_ADAPTERS:
                 tld, _, costs = prepared[0]
                 publication_quote = signing.dumps({
                     "actor_id": str(request.user.pk), "connection_id": str(row.pk),
