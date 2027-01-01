@@ -16,7 +16,7 @@ type AuthLayoutProps={
  */
 export function AuthLayout({title,description,icon:Icon,children}:AuthLayoutProps){
   const isPrimary=title.toLowerCase().includes("account")||title.toLowerCase().includes("welcome");
-  return <>
+  return <div className="flex min-h-dvh flex-col">
     <main className={styles.art} id="main">
       <section aria-label="Octalve Cloud account access" className={styles.frame}>
         <header className={styles.top}>
@@ -38,13 +38,15 @@ export function AuthLayout({title,description,icon:Icon,children}:AuthLayoutProp
       <div>Powered by <Link href="https://octalve.com" className={styles.bottomBrand}>Octalve Holding</Link></div>
       <div className={styles.bottomLinks}>
         <span>© {new Date().getFullYear()} Octalve. All rights reserved.</span>
-        <span aria-hidden="true">·</span>
-        <Link href="https://cloud.octalve.com/privacy-policy" className={styles.link}>Privacy Policy</Link>
-        <span aria-hidden="true">·</span>
-        <Link href="https://cloud.octalve.com/terms-of-service" className={styles.link}>Terms of Service</Link>
+        <span aria-hidden="true" className="max-[750px]:hidden">·</span>
+        <div className={styles.legalLinks}>
+          <Link href="https://cloud.octalve.com/privacy-policy" className={styles.link}>Privacy Policy</Link>
+          <span aria-hidden="true">·</span>
+          <Link href="https://cloud.octalve.com/terms-of-service" className={styles.link}>Terms of Service</Link>
+        </div>
       </div>
     </footer>
-  </>;
+  </div>;
 }
 
 export {AuthInput,AuthPasswordInput,AuthButton,authFieldIcons} from "./AuthFormControls";
