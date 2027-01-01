@@ -145,7 +145,11 @@
   color: #45505b; background: #fff; font-size: 10px;
 }
 .bottomLinks { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
-.bottomBrand { color: var(--auth-brand); font-weight: 500; }
+.legalLinks { @apply flex flex-wrap items-center justify-center gap-x-[9px] gap-y-1; }
+.legalLinks a { @apply whitespace-nowrap; }
+.bottomBrand { @apply font-medium text-octalve-blue; }
+.bottomBrand:hover { @apply underline; }
+.bottomBrand:focus-visible { outline: 3px solid #83baf8; outline-offset: 3px; }
 @keyframes authArrive { from { opacity: .45; transform: translateY(4px); } to { opacity:1; transform: translateY(0); } }
 @media (min-width:1750px) {
   .frame { width: 498px; }
@@ -153,13 +157,24 @@
 }
 @media (max-width:1100px) { .art { padding-right: 7vw; } .frame { width: 465px; } }
 @media (max-width:750px) {
-  .art { background-position: 38% center; min-height: calc(100dvh - 45px); padding: 24px 15px 28px; justify-content: center; }
+  .art { @apply min-h-0 flex-1 justify-center px-3.5 py-6; background-position: 38% center; }
   .art::before { content:""; position:absolute; inset:0; z-index:-1; background:rgba(5,19,41,.08); }
-  .frame { width: min(100%,460px); padding: 26px clamp(23px,6vw,44px) 27px; border-radius: 9px; box-shadow: 0 18px 65px rgba(27,32,37,.22); }
-  .top { margin-bottom: 24px; }
-  .heading { font-size: 25px; }
+  .frame { width: min(100%,460px); padding: 23px clamp(18px,5vw,32px) 24px; border-radius: 9px; box-shadow: 0 18px 65px rgba(27,32,37,.22); }
+  .top { @apply mb-5 min-h-11 gap-3; }
+  .home { @apply min-h-11 shrink-0; }
+  .home svg { @apply size-4; }
+  .heading { @apply mb-4 text-[22px] leading-tight; letter-spacing: -.55px; }
+  .description { @apply mb-5 mt-[-6px] text-xs leading-relaxed; }
+  .form { @apply gap-3.5; }
+  .fieldShell { @apply h-11; }
+  /* 16px keeps mobile Safari from zooming the form when an input is focused. */
+  .fieldControl { @apply text-base; }
+  .eye { @apply min-w-10; }
+  .action { @apply min-h-11; }
+  .footer { @apply mt-3.5 leading-relaxed; }
   .twoFields { grid-template-columns: 1fr; gap: 15px; }
-  .bottom { justify-content: center; padding: 10px 16px; font-size: 10px; }
+  .bottom { @apply shrink-0 flex-col justify-center gap-1.5 px-4 py-3 text-center text-[10px] leading-relaxed; }
+  .bottomLinks { @apply flex-col justify-center gap-1.5; }
 }
 @media (max-width:370px) {
   .frame { padding: 20px 16px; }
