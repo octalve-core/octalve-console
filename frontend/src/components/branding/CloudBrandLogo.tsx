@@ -15,7 +15,7 @@ export function CloudBrandLogo({href="/client",variant="sidebar"}:{href?:string;
       ?"inline-flex max-w-full items-center justify-start focus-visible:outline-2 focus-visible:outline-console-primary"
       :"flex h-16 w-full min-w-0 items-center justify-start px-14 py-3 focus-visible:outline-2 focus-visible:outline-blue-600"}>
    <span className={isAuth
-      ?"flex h-[47px] w-[145px] max-w-full items-center justify-start overflow-hidden"
+      ?"flex h-[47px] w-[145px] max-w-full items-center justify-start overflow-hidden max-[750px]:h-9 max-[750px]:w-28"
       :"flex h-full w-full max-w-[133px] items-center justify-start overflow-hidden"}>
      <Image src={src} alt="Octalve Cloud" width={175} height={45} unoptimized priority
        onError={()=>{if(src!=="/assets/logo/octalve.png")setSrc("/assets/logo/octalve.png");}}
