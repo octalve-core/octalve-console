@@ -39,7 +39,7 @@ export function AuthAppearance({className,children}:{className:string;children:R
         className="pointer-events-none relative min-w-0 flex-1 self-stretch max-[750px]:h-[clamp(112px,32vw,180px)] max-[750px]:w-full max-[750px]:flex-none">
         {/* eslint-disable-next-line @next/next/no-img-element -- optimized same-origin decorative WebP, shared across both appearances. */}
         <img src="/branding/octalve-auth-sculpture.webp" alt="" width={960} height={960} decoding="async" draggable={false}
-          className="absolute -bottom-[48px] -left-[55px] block h-auto max-h-[72dvh] w-[calc(100%+55px)] max-w-[660px] object-contain object-left-bottom max-[750px]:-bottom-3 max-[750px]:left-1/2 max-[750px]:max-h-none max-[750px]:w-[clamp(155px,49vw,225px)] max-[750px]:-translate-x-1/2 max-[750px]:object-bottom"/>
+          className="absolute -bottom-[48px] -left-[55px] block h-auto translate-y-[6%] max-h-[72dvh] w-[calc(100%+55px)] max-w-[660px] object-contain object-left-bottom max-[750px]:-bottom-3 max-[750px]:left-1/2 max-[750px]:max-h-none max-[750px]:w-[clamp(155px,49vw,225px)] max-[750px]:-translate-x-1/2 max-[750px]:translate-y-0 max-[750px]:object-[center_calc(100%+clamp(6px,1.96vw,9px))]"/>
       </div>
       {children}
     </main>
