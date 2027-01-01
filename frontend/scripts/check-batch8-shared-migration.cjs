@@ -16,7 +16,8 @@ for(const [name,body,needles] of [
 ]){
  for(const token of needles)if(!body.includes(token))throw Error(name+" missing: "+token);
 }
-if(!authCss.includes('url("/branding/octalve-auth-background.webp")')) throw Error("Scenic auth stylesheet lost");
+const appearance=read("features/auth/components/AuthAppearance.tsx");
+if(!layout.includes("AuthAppearance")||!appearance.includes('src="/branding/octalve-auth-sculpture.webp"')||authCss.includes("octalve-auth-background.webp")) throw Error("Shared authentication artwork contract lost");
 if(fs.existsSync(path.resolve(root,"features/auth/components/AuthBrandPanel.tsx"))) throw Error("Retired legacy split panel returned");
 if(auth.includes("<img ")||auth.includes("/assets/logo/octalve.png"))
  throw Error("Authentication must reuse dashboard logo");

@@ -105,7 +105,7 @@ def qualify_integration_ui(page,width):
 
 def qualify_auth_layout(browser):
     # The form appearance is qualified without submitting credentials.
-    for width,height in ((320,667),(390,844),(1440,900)):
+    for width,height in ((320,667),(390,844),(768,1024),(1024,768),(1440,900)):
         with browser.new_context(viewport={"width":width,"height":height},is_mobile=width<751,has_touch=width<751,device_scale_factor=1) as context:
             page=context.new_page()
             for path in (("/login","/signup","/forgot-password") if width==320 else ("/login",)):
@@ -127,7 +127,33 @@ def qualify_auth_layout(browser):
                     right=footer.get_by_role("link",name="Terms of Service",exact=True).bounding_box()
                     assert abs(left["y"]-right["y"]) <= 2, "Mobile legal links must share a row"
                     assert abs((left["x"]+right["x"]+right["width"])/2-width/2) <= 4, "Mobile legal links must be centered"
+                main=page.locator("main[data-auth-theme]")
+                artwork=page.locator("[data-auth-artwork] img")
+                card=page.get_by_role("region",name="Octalve Cloud account access")
+                expect(main).to_have_attribute("data-auth-theme","dark")
+                expect(main).to_have_css("background-color","rgb(7, 17, 31)")
+                expect(artwork).to_have_attribute("alt","")
+                page.wait_for_function("() => { const img=document.querySelector('[data-auth-artwork] img'); return img && img.complete && img.naturalWidth===960; }",timeout=15000)
+                art_box=artwork.bounding_box()
+                card_box=card.bounding_box()
+                assert art_box and card_box
+                if width<751:
+                    assert art_box["y"]<card_box["y"], "Mobile sculpture must sit above the card"
+                    assert art_box["y"]+art_box["height"]<=card_box["y"]+16, "Mobile sculpture must not overlap fields"
+                    assert abs(art_box["x"]+art_box["width"]/2-card_box["x"]-card_box["width"]/2)<=3
+                else:
+                    assert art_box["x"]+art_box["width"]<=card_box["x"]+2, "Desktop artwork must stay left of the form"
                 capture(page,"auth-"+path.strip("/"),width)
+                if path=="/login":
+                    page.get_by_role("button",name="Switch to light background",exact=True).click()
+                    expect(main).to_have_attribute("data-auth-theme","light")
+                    expect(main).to_have_css("background-color","rgb(255, 255, 255)")
+                    expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
+                    capture(page,"auth-login-light",width)
+                    page.reload(wait_until="domcontentloaded")
+                    expect(main).to_have_attribute("data-auth-theme","light")
+                    page.get_by_role("button",name="Switch to dark background",exact=True).click()
+                    expect(main).to_have_attribute("data-auth-theme","dark")
 
 def qualify_branded_loader(browser):
     # A held synthetic sign-in request must show the approved asset without

@@ -1,5 +1,5 @@
 /* Auth-only design translated from the supplied five-screen HTML, Oct 28.
-   One replaceable background: public/branding/octalve-auth-background.webp.
+   The decorative artwork and its two backgrounds are owned by AuthAppearance.
    This module has no global selectors and never handles auth state. */
 .art {
   --auth-brand: #076be7;
@@ -12,7 +12,6 @@
   padding: 38px clamp(30px, 14.1vw, 260px) 38px 30px;
   position: relative;
   isolation: isolate;
-  background: #000A16 url("/branding/octalve-auth-background.webp") center / cover no-repeat;
   color: var(--auth-ink);
 }
 .frame {
@@ -157,8 +156,7 @@
 }
 @media (max-width:1100px) { .art { padding-right: 7vw; } .frame { width: 465px; } }
 @media (max-width:750px) {
-  .art { @apply min-h-0 flex-1 justify-center px-3.5 py-6; background-position: 38% center; }
-  .art::before { content:""; position:absolute; inset:0; z-index:-1; background:rgba(5,19,41,.08); }
+  .art { @apply min-h-0 flex-1 flex-col justify-center px-3.5 pb-6 pt-12; }
   .frame { width: min(100%,460px); padding: 23px clamp(18px,5vw,32px) 24px; border-radius: 9px; box-shadow: 0 18px 65px rgba(27,32,37,.22); }
   .top { @apply mb-5 min-h-11 gap-3; }
   .home { @apply min-h-11 shrink-0; }
