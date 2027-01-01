@@ -103,8 +103,35 @@ def qualify_integration_ui(page,width):
     capture(page,"integration-next-action",width)
     page.unroute("**/api/cloud/providers/**",handle)
 
+def qualify_auth_layout(browser):
+    # The form appearance is qualified without submitting credentials.
+    for width,height in ((320,667),(390,844),(1440,900)):
+        with browser.new_context(viewport={"width":width,"height":height},is_mobile=width<751,has_touch=width<751,device_scale_factor=1) as context:
+            page=context.new_page()
+            for path in (("/login","/signup","/forgot-password") if width==320 else ("/login",)):
+                page.goto(BASE+path,wait_until="domcontentloaded")
+                footer=page.locator("footer").last
+                holding=footer.get_by_role("link",name="Octalve Holding",exact=True)
+                expect(holding).to_have_attribute("href","https://octalve.com")
+                expect(holding).to_have_css("color","rgb(0, 100, 224)")
+                logo=page.get_by_role("img",name="Octalve Cloud",exact=True)
+                expect(logo).to_be_visible()
+                assert logo.bounding_box()["width"] <= (113 if width<751 else 146)
+                if path=="/login":
+                    assert logo.bounding_box()["width"] >= (100 if width<751 else 140)
+                    expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_visible()
+                if width<751:
+                    for label in ("Privacy Policy","Terms of Service"):
+                        expect(footer.get_by_role("link",name=label,exact=True)).to_be_visible()
+                    left=footer.get_by_role("link",name="Privacy Policy",exact=True).bounding_box()
+                    right=footer.get_by_role("link",name="Terms of Service",exact=True).bounding_box()
+                    assert abs(left["y"]-right["y"]) <= 2, "Mobile legal links must share a row"
+                    assert abs((left["x"]+right["x"]+right["width"])/2-width/2) <= 4, "Mobile legal links must be centered"
+                capture(page,"auth-"+path.strip("/"),width)
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
+    qualify_auth_layout(browser)
     for width,height in ((1440,900),(390,844)):
         with browser.new_context(viewport={"width":width,"height":height}) as admin:
             page=admin.new_page()
