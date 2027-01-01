@@ -135,6 +135,20 @@ def settle_verified_intent(intent_id, *, getter=None, signed_event_id=None):
 
         now = timezone.now()
         fee = getattr(verified, "fee", None)
+        # A signed refund/dispute may arrive before its collection. The same
+        # gateway lock guards ingress, so a later ledger cannot bypass that hold.
+        exception_hold = False
+        if event:
+            from django.db.models import Q
+            from .financial_exceptions import EVENTS as PAYSTACK_CASES
+            from .alternative_cases import MONNIFY_EVENTS
+            exception_hold = WebhookEvent.objects.filter(
+                gateway=current_gateway, is_verified=True, event_type__in=(
+                    PAYSTACK_CASES if current_gateway.code=="paystack" else
+                    MONNIFY_EVENTS if current_gateway.code=="monnify" else ()),
+                payload__mode="live", payload__binding=current_gateway.config
+            ).filter(Q(payload__transaction_id=verified.remote_id) |
+                     Q(payload__reference=locked.reference)).exists()
         saved = Transaction.objects.create(
             client_id=locked.client_id, invoice=invoice, gateway=locked.gateway,
             reference=locked.reference, provider_reference=verified.remote_id,
@@ -146,7 +160,7 @@ def settle_verified_intent(intent_id, *, getter=None, signed_event_id=None):
                       "collection_fee_confirmed": fee is not None,
                       "payout_state": "awaiting_reconciliation" if fee is not None else "fee_unknown",
                       "provider_api_verified": True,
-                      "verified_remote_id": verified.remote_id, **({"signed_event_id":event.pk,"payment_mode":"live"} if event else {})},
+                      "verified_remote_id": verified.remote_id, **({"financial_exception_review_required": True} if exception_hold else {}), **({"signed_event_id":event.pk,"payment_mode":"live"} if event else {})},
             paid_at=now,
         )
         invoice.status = "paid"

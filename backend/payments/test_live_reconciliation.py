@@ -293,6 +293,21 @@ class LiveReconciliationTests(TestCase):
         with self.assertRaises(ValueError):
             match_line(t,[line,line],False)
 
+    def test_refund_notice_before_collection_keeps_paid_order_on_financial_hold(self):
+        WebhookEvent.objects.create(gateway=self.intent.gateway, event_id="refund-before-collection",
+            event_type="refund.processed", is_verified=True, payload={"mode": "live",
+            "binding": self.intent.gateway.config, "case_id": "441", "transaction_id": "12345"})
+        proof = ConfirmedGatewayPayment("paystack", self.intent.reference, "NGN", Decimal("100"), "12345")
+        with patch("payments.live_reconciliation.resolve_live_key", return_value="fixture"), \
+             patch("payments.live_binding.resolve_live_key", return_value="fixture"), \
+             patch("payments.settlement.verify_gateway_intent", return_value=proof):
+            self.assertEqual(consume(self.event.pk), "processed")
+        paid = Transaction.objects.get(transaction_type="payment")
+        self.assertTrue(paid.metadata["financial_exception_review_required"])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, "paid")
+        self.assertFalse(Transaction.objects.filter(transaction_type="refund").exists())
+
     def test_signed_monnify_refund_requires_independent_matching_receipt(self):
         import hashlib, hmac, json
         from .webhook_inbox import accept_signed_event

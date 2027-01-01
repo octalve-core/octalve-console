@@ -122,7 +122,7 @@ def fetch_refund_candidates(transaction_id,key):
 
 def verified_case(event,data,*,identity=None):
     identity=identity or event.payload
-    kind="refund" if monnify or event.event_type.startswith("refund.") else "dispute"
+    kind="refund" if event.event_type.startswith("refund.") else "dispute"
     if (not isinstance(data,dict) or data.get("domain")!="live"
         or numeric_id(data.get("id"))!=identity["case_id"]
         or remote_transaction(data.get("transaction"))!=identity["transaction_id"]):
@@ -152,7 +152,7 @@ def consume(event_id):
         key=resolve_live_key(event.gateway)
         if not key or event.payload.get("mode")!="live" or event.payload.get("binding")!=event.gateway.config:
             return "held"
-        kind="refund" if event.event_type.startswith("refund.") else "dispute"
+        kind="refund" if monnify or event.event_type.startswith("refund.") else "dispute"
         identity=event.payload
         if kind=="refund" and "case_id" not in identity:
             originals=list(Transaction.objects.filter(gateway=event.gateway,transaction_type="payment",status="successful",
