@@ -55,6 +55,10 @@ def record_signed(gateway,event,body):
         remote=numeric_id(body.get("id"))
         original=remote_transaction(body.get("transaction"))
         payload={"mode":"live","binding":gateway.config,"case_id":remote,"transaction_id":original}
+    return store_notice(gateway, event, payload)
+
+
+def store_notice(gateway, event, payload):
     # A notification is evidence of a case, not proof of money movement.
     fingerprint=hashlib.sha256(json.dumps([gateway.pk,event,payload],sort_keys=True,separators=(",",":")).encode()).hexdigest()
     with transaction.atomic():
@@ -118,7 +122,7 @@ def fetch_refund_candidates(transaction_id,key):
 
 def verified_case(event,data,*,identity=None):
     identity=identity or event.payload
-    kind="refund" if event.event_type.startswith("refund.") else "dispute"
+    kind="refund" if monnify or event.event_type.startswith("refund.") else "dispute"
     if (not isinstance(data,dict) or data.get("domain")!="live"
         or numeric_id(data.get("id"))!=identity["case_id"]
         or remote_transaction(data.get("transaction"))!=identity["transaction_id"]):
@@ -137,8 +141,12 @@ def verified_case(event,data,*,identity=None):
 
 def consume(event_id):
     try:
-        event=WebhookEvent.objects.select_related("gateway").get(pk=event_id,is_verified=True,event_type__in=EVENTS,
-            gateway__code="paystack",gateway__test_mode=False,gateway__status="active")
+        from .alternative_cases import MONNIFY_EVENTS, read_monnify_refund
+        event=WebhookEvent.objects.select_related("gateway").get(pk=event_id,is_verified=True,
+            gateway__test_mode=False,gateway__status="active")
+        monnify = event.gateway.code == "monnify" and event.event_type in MONNIFY_EVENTS
+        if not monnify and (event.gateway.code != "paystack" or event.event_type not in EVENTS):
+            return "held"
         if event.is_processed:
             return "processed"
         key=resolve_live_key(event.gateway)
@@ -159,7 +167,7 @@ def consume(event_id):
             if len(matches)!=1:
                 return "held"
             identity={"case_id":numeric_id(matches[0].get("id")),"transaction_id":remote}
-        proof=verified_case(event,fetch_case(kind,identity["case_id"],key),identity=identity)
+        proof = read_monnify_refund(event) if monnify else verified_case(event,fetch_case(kind,identity["case_id"],key),identity=identity)
         if "reference" in event.payload and (proof["amount_minor"]!=event.payload["amount_minor"] or proof["currency"]!=event.payload["currency"]):
             return "held"
         with transaction.atomic():
@@ -167,7 +175,9 @@ def consume(event_id):
             fresh=WebhookEvent.objects.select_for_update().get(pk=event.pk)
             if fresh.is_processed:
                 return "processed"
-            if fresh.payload!=event.payload or gateway.config!=event.gateway.config or not resolve_live_key(gateway):
+            if (fresh.payload!=event.payload or fresh.gateway_id!=gateway.pk or fresh.event_type!=event.event_type
+                    or not fresh.is_verified or gateway.code!=event.gateway.code
+                    or gateway.config!=event.gateway.config or not resolve_live_key(gateway)):
                 return "held"
             matches=list(Transaction.objects.select_for_update().filter(gateway=gateway,transaction_type="payment",
                 status="successful",provider_reference=proof["transaction_id"],metadata__provider_api_verified=True)[:2])
@@ -178,8 +188,8 @@ def consume(event_id):
                 (proof["amount_minor"] is not None and Decimal(proof["amount_minor"])/100>original.amount)):
                 return "held"
             if proof["kind"]=="refund" and proof["state"]=="processed":
-                from .refund_authority import record_processed,original_authorized
-                if not original_authorized(original,gateway):
+                from .refund_authority import record_processed,verified_collection
+                if not verified_collection(original,gateway):
                     return "held"
                 record_processed(original,proof,event_id=fresh.pk)
             # A confirmed case puts new fulfillment on review; no existing service
@@ -189,7 +199,7 @@ def consume(event_id):
                 original.metadata["financial_exception_closure_v1"]={**original.metadata["financial_exception_closure_v1"],"reopened":True}
             original.save(update_fields=["metadata","updated_at"])
             AuditLog.objects.create(actor=None,action="payment_exception_verified",entity_type="Transaction",
-                entity_id=str(original.pk),entity_name="Paystack financial exception",
+                entity_id=str(original.pk),entity_name=f"{gateway.code} financial exception",
                 details={**proof,"event_id":fresh.pk,"invoice_id":original.invoice_id,"review_required":True})
             fresh.payload={**fresh.payload,"verified_case":proof}
             fresh.is_processed=True
@@ -197,7 +207,7 @@ def consume(event_id):
             fresh.error_message=""
             fresh.save(update_fields=["payload","is_processed","processed_at","error_message"])
         return "processed"
-    except (ExceptionRefused,WebhookEvent.DoesNotExist,PaymentGateway.DoesNotExist,DatabaseError,KeyError,TypeError,ValueError):
+    except (ExceptionRefused,WebhookEvent.DoesNotExist,PaymentGateway.DoesNotExist,DatabaseError,KeyError,TypeError,ValueError,ArithmeticError,AttributeError):
         return "held"
 
 

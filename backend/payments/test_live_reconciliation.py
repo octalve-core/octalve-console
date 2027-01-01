@@ -293,6 +293,81 @@ class LiveReconciliationTests(TestCase):
         with self.assertRaises(ValueError):
             match_line(t,[line,line],False)
 
+    def test_signed_monnify_refund_requires_independent_matching_receipt(self):
+        import hashlib, hmac, json
+        from .webhook_inbox import accept_signed_event
+        from .financial_exceptions import consume as reconcile_case
+        from .refund_authority import total_refunded
+        self.test_alternative_collection_uses_same_signed_idempotent_ledger()
+        t = Transaction.objects.get(transaction_type="payment")
+        body = {"transactionReference": t.provider_reference, "refundReference": "OCT-REF-001",
+                "refundStatus": "COMPLETED", "refundAmount": 25}
+        raw = json.dumps({"eventType": "SUCCESSFUL_REFUND", "eventData": body}).encode()
+        key = "fixture"
+        headers = {"monnify-signature": hmac.new(key.encode(), raw, hashlib.sha512).hexdigest()}
+        with patch.object(PaymentGateway, "get_webhook_secret", return_value=key), \
+             patch("payments.financial_exceptions.resolve_live_key", return_value=key), \
+             patch("payments.alternative_cases.resolve_live_key", return_value=key), \
+             patch("payments.alternative_cases.resolve_credentials", return_value=(None, {})), \
+             patch("payments.alternative_cases.monnify_token", return_value="token"), \
+             patch("payments.alternative_cases.packet") as read:
+            event, created = accept_signed_event("monnify", raw, headers)
+            self.assertTrue(created)
+            self.assertFalse(accept_signed_event("monnify", raw, headers)[1])
+            t.refresh_from_db()
+            self.assertTrue(t.metadata["financial_exception_review_required"])
+            self.assertEqual(total_refunded(t), 0)
+            read.return_value = {"requestSuccessful": True, "responseCode": "0",
+                                 "responseBody": {**body, "refundAmount": 26}}
+            self.assertEqual(reconcile_case(event.pk), "held")
+            self.assertEqual(total_refunded(t), 0)
+            read.return_value["responseBody"] = body
+            self.assertEqual(reconcile_case(event.pk), "processed")
+            self.assertEqual(reconcile_case(event.pk), "processed")
+            self.assertEqual(total_refunded(t), Decimal("25"))
+            self.assertEqual(Transaction.objects.filter(transaction_type="refund").count(), 1)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, "paid")
+
+    def test_flutterwave_final_refund_status_and_idempotency(self):
+        from .alternative_cases import flutterwave_evidence, apply_flutterwave, ExceptionRefused
+        from .refund_authority import total_refunded
+        gateway = self.intent.gateway
+        gateway.code = "flutterwave"
+        gateway.save(update_fields=["code"])
+        self.event.event_type = "charge.completed"
+        self.event.save(update_fields=["event_type"])
+        proof = ConfirmedGatewayPayment("flutterwave", self.intent.reference, "NGN", Decimal("100"), "12345")
+        with patch("payments.live_reconciliation.resolve_live_key", return_value="fixture"), \
+             patch("payments.live_binding.resolve_live_key", return_value="fixture"), \
+             patch("payments.settlement.verify_gateway_intent", return_value=proof):
+            self.assertEqual(consume(self.event.pk), "processed")
+        t = Transaction.objects.select_related("gateway").get(transaction_type="payment")
+        charge = {"id": 12345, "tx_ref": t.reference, "currency": "NGN", "amount": 100, "flw_ref": "FLW-A"}
+        refund = {"id": 333, "transaction_id": 12345, "flw_ref": "FLW-A",
+                  "amount_refunded": 25, "status": "completed"}
+        def get(path, key, params=None):
+            if path == "transactions/12345/verify":
+                return {"data": charge}
+            rows = [refund] if path == "refunds" else []
+            return {"data": rows, "meta": {"page_info": {"current_page": 1, "total_pages": 1, "total": len(rows)}}}
+        with patch("payments.alternative_cases._get", side_effect=get), \
+             patch("payments.alternative_cases.resolve_live_key", return_value="fixture"):
+            refund["transaction_id"] = 12346
+            with self.assertRaises(ExceptionRefused):
+                flutterwave_evidence(t, "fixture")
+            refund["transaction_id"] = 12345
+            apply_flutterwave(t, flutterwave_evidence(t, "fixture"))
+            self.assertEqual(total_refunded(t), 0)
+            t.refresh_from_db()
+            self.assertTrue(t.metadata["financial_exception_review_required"])
+            refund["status"] = "completed-mpgs"
+            apply_flutterwave(t, flutterwave_evidence(t, "fixture"))
+            t.refresh_from_db()
+            apply_flutterwave(t, flutterwave_evidence(t, "fixture"))
+            self.assertEqual(total_refunded(t), Decimal("25"))
+            self.assertEqual(Transaction.objects.filter(transaction_type="refund").count(), 1)
+
     def test_only_unpaid_expired_pilot_can_retire_at_live_binding(self):
         from .domain_pilot_scope import CART
         from .live_binding import (IntegrationConnection, SOURCE_KEY, VERSION_KEY,

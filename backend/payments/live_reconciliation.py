@@ -23,7 +23,8 @@ def consume(event_id):
     if not enabled():
         return "disabled"
     from .financial_exceptions import EVENTS,consume as consume_exception
-    if WebhookEvent.objects.filter(pk=event_id,event_type__in=EVENTS).exists():
+    from .alternative_cases import MONNIFY_EVENTS
+    if WebhookEvent.objects.filter(pk=event_id,event_type__in=[*EVENTS, *MONNIFY_EVENTS]).exists():
         return consume_exception(event_id)
     event=WebhookEvent.objects.select_related("gateway").filter(pk=event_id,is_verified=True,
         event_type__in=COLLECTION_EVENTS.values(),gateway__code__in=COLLECTION_EVENTS,gateway__test_mode=False,gateway__status="active").first()
@@ -60,7 +61,8 @@ def run_due(limit=5):
     if not result["enabled"]:
         return result
     from .financial_exceptions import EVENTS
-    ids=list(WebhookEvent.objects.filter(is_verified=True,is_processed=False,event_type__in=[*COLLECTION_EVENTS.values(),*EVENTS],
+    from .alternative_cases import MONNIFY_EVENTS, scan_flutterwave
+    ids=list(WebhookEvent.objects.filter(is_verified=True,is_processed=False,event_type__in=[*COLLECTION_EVENTS.values(),*EVENTS,*MONNIFY_EVENTS],
         gateway__code__in=COLLECTION_EVENTS,gateway__test_mode=False,gateway__status="active",payload__mode="live")
         .filter(Q(payload__late_payment_review__isnull=True)|Q(payload__late_payment_review=False)).order_by(F("error_message").asc(nulls_first=True),"pk").values_list("pk",flat=True)[:min(max(int(limit),1),10)])
     for pk in ids:
@@ -96,6 +98,11 @@ def run_due(limit=5):
     if issued in ("processed","held"):result[issued]+=1
     from .payouts import run_due as match_payout
     result["reconciled"] = match_payout()
+    outcome = scan_flutterwave()
+    if outcome == "held":
+        result["held"] += 1
+    elif outcome == "processed":
+        result["reconciled"] += 1
     return result
 
 class LiveReconciliationCronView(APIView):

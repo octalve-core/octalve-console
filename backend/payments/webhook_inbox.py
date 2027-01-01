@@ -51,6 +51,12 @@ def accept_signed_event(gateway_code, raw_body, headers):
             return record_signed(gateway,event,packet["data"])
         except ExceptionRefused:
             raise WebhookRejected("Financial notification not accepted.") from None
+    from .alternative_cases import MONNIFY_EVENTS, monnify_notice
+    if gateway_code == "monnify" and isinstance(event, str) and event in MONNIFY_EVENTS and not gateway.test_mode:
+        try:
+            return monnify_notice(gateway, event, packet[body_key])
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            raise WebhookRejected("Refund notification not accepted.") from None
     if gateway_code == "monnify" and event == "SETTLEMENT" and not gateway.test_mode:
         from .payouts import signed_monnify
         try:

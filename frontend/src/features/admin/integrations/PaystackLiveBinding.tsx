@@ -3,7 +3,7 @@ import {CredentialInput,AuthenticatorInput} from "@/components/design-system/Cre
 import {useEffect,useState,type FormEvent} from "react";
 import {api} from "@/lib/api/client";
 import type {DraftConnection} from "./connection-readback";
-type ExceptionCase={id:number;event:string;state:string;case:{kind:string;case_id:string;state:string;amount_minor:number|null;currency:string|null}|null;created_at:string};
+type ExceptionCase={id:number;gateway:string;event:string;state:string;case:{kind:string;case_id:string;state:string;amount_minor:number|null;currency:string|null}|null;created_at:string};
 type RefundRequest={payment:string;reference:string;amount_minor:number;state:string};
 function RefundRequestForm(){
  const [working,setWorking]=useState(false),[message,setMessage]=useState(""),[failed,setFailed]=useState(false);
@@ -64,16 +64,16 @@ function CloseExceptionForm(){
  async function close(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form);const body={transaction_public_id:String(f.get("payment")||""),confirm_password:String(f.get("password")||""),totp_code:String(f.get("totp")||""),confirm_close:f.get("confirm")==="on"};form.reset();setBusy(true);setMessage("");try{const r=await api.post<{state:string;fulfillment_hold_retained:boolean}>("/payments/admin/financial-exceptions/close/",body);setMessage(r.fulfillment_hold_retained?"Accounting review closed. Fulfillment hold retained because funds were returned.":"Case closed and review hold cleared.");}catch{setMessage("Case cannot be closed until independently verified evidence is complete.");}finally{setBusy(false)}}
  return <form onSubmit={close} className="space-y-2 rounded border p-3"><h4 className="text-sm font-medium">Close reconciled case</h4><label className="block text-xs">Payment UUID<input name="payment" required className="block w-full rounded border p-2"/></label><CredentialInput label="Password" name="password" autoComplete="current-password" required className="block w-full rounded border p-2"/><AuthenticatorInput name="totp" label="Authenticator code"/><label className="flex gap-2 text-xs"><input name="confirm" type="checkbox" required/>Close only after independent reconciliation.</label><button disabled={busy} className="rounded border p-2 text-xs">Verify and close</button>{message?<p role="status" className="text-xs">{message}</p>:null}</form>
 }
-type FinancialReview={payment:string;reference:string;closed:boolean;fulfillment_hold:boolean};
+type FinancialReview={gateway:string;observations?:NonNullable<ExceptionCase["case"]>[];payment:string;reference:string;closed:boolean;fulfillment_hold:boolean};
 type Payout={reference:string;gateway:string;currency:string;amount:string;fee:string|null;net:string|null;batch:string|null;state:string};
-function FinancialExceptionReview(){
+export function FinancialExceptionReview({gateway="paystack"}:{gateway?:string}){
  const [payouts,setPayouts]=useState<Payout[]>([]);
  const [reviews,setReviews]=useState<FinancialReview[]>([]);
  const [rows,setRows]=useState<ExceptionCase[]|null>(null),[error,setError]=useState(false),[loading,setLoading]=useState(false),[requests,setRequests]=useState<RefundRequest[]>([]),[canRefund,setCanRefund]=useState(false),[canDispute,setCanDispute]=useState(false);
- async function refresh(){setLoading(true);setError(false);try{const r=await api.get<{payouts?:Payout[];cases:ExceptionCase[];requests:RefundRequest[];reviews:FinancialReview[];refund_execution_enabled:boolean;dispute_resolution_enabled:boolean}>("/payments/admin/financial-exceptions/");setRows(r.cases);setPayouts(r.payouts??[]);setRequests(r.requests);setReviews(r.reviews);setCanRefund(r.refund_execution_enabled);setCanDispute(r.dispute_resolution_enabled)}catch{setError(true);setRows(null);setPayouts([]);setRequests([]);setReviews([]);setCanRefund(false);setCanDispute(false)}finally{setLoading(false)}}
+ async function refresh(){setLoading(true);setError(false);try{const r=await api.get<{payouts?:Payout[];cases:ExceptionCase[];requests:RefundRequest[];reviews:FinancialReview[];refund_execution_enabled:boolean;dispute_resolution_enabled:boolean}>("/payments/admin/financial-exceptions/");setRows(r.cases.filter(x=>x.gateway===gateway));setPayouts((r.payouts??[]).filter(x=>x.gateway===gateway));setRequests(gateway==="paystack"?r.requests:[]);setReviews(r.reviews.filter(x=>x.gateway===gateway));setCanRefund(gateway==="paystack"&&r.refund_execution_enabled);setCanDispute(gateway==="paystack"&&r.dispute_resolution_enabled)}catch{setError(true);setRows(null);setPayouts([]);setRequests([]);setReviews([]);setCanRefund(false);setCanDispute(false)}finally{setLoading(false)}}
  return <section className="space-y-2 rounded-lg border border-console-line p-3">
   <h4 className="text-sm font-medium">Financial exception review</h4>
-  <p className="text-xs text-console-muted">Verified refund, dispute and payment exception evidence. No money is moved from this view.</p>
+  <p className="text-xs text-console-muted">Review payment evidence and settlement records.</p>
   <button type="button" disabled={loading} onClick={()=>void refresh()} className="min-h-10 rounded-lg border border-console-line px-3 text-xs">{loading?"Loading…":"Load financial cases"}</button>
   {error?<p role="alert" className="text-xs text-rose-700">Review unavailable.</p>:null}
   {payouts.length?<details className="rounded-lg border border-console-line p-3 text-xs">
@@ -85,12 +85,13 @@ function FinancialExceptionReview(){
     <p className="tabular-nums">{p.currency} {p.amount} · Fee {p.fee??"pending"} · Net {p.net??"pending"}</p>
    </div>)}
   </details>:null}
-  {canRefund?<><RefundRequestForm/><CloseExceptionForm/></>:null}
+  {canRefund?<RefundRequestForm/>:null}
+  {reviews.some(x=>!x.closed)?<CloseExceptionForm/>:null}
   {canDispute?<DisputeResponseForm/>:null}
-  {reviews.map(x=><div key={x.payment} className="break-words rounded border border-console-line p-2 text-xs"><p>Payment {x.reference} · {x.closed?"Accounting review closed":"Review open"}</p><p className="font-mono select-all">{x.payment}</p><p>Fulfillment held</p></div>)}
+  {reviews.map(x=><div key={x.payment} className="break-words rounded border border-console-line p-2 text-xs"><p>{x.gateway} · {x.reference} · {x.closed?"Accounting review closed":"Review open"}</p><p className="font-mono select-all">{x.payment}</p>{x.observations?.map(o=><p key={o.kind+o.case_id}>{o.kind} {o.case_id} · {o.state} · {o.currency} {o.amount_minor===null?"—":(o.amount_minor/100).toFixed(2)}</p>)}<p>Fulfillment held</p></div>)}
   {requests.map(x=><p key={x.reference} className="break-words text-xs">Refund {x.reference} · {x.state} · NGN {(x.amount_minor/100).toFixed(2)}</p>)}
-  {rows?.length===0?<p className="text-xs text-console-muted">No recorded live cases.</p>:null}
-  {rows?.map(row=><div key={row.id} className="break-words rounded-lg border border-console-line p-2 text-xs"><p className="font-medium">{row.event} · Event {row.id}</p><p>{row.state.replaceAll("_"," ")} · {new Date(row.created_at).toLocaleString("en-GB")}</p>{row.case?<p>Provider case {row.case.case_id} · {row.case.state}{row.case.amount_minor!==null&&row.case.currency?" · "+row.case.currency+" "+(row.case.amount_minor/100).toFixed(2):""}</p>:null}</div>)}
+  {rows?.length===0&&reviews.length===0?<p className="text-xs text-console-muted">No recorded live cases.</p>:null}
+  {rows?.map(row=><div key={row.id} className="break-words rounded-lg border border-console-line p-2 text-xs"><p className="font-medium">{row.gateway} · {row.event} · Event {row.id}</p><p>{row.state.replaceAll("_"," ")} · {new Date(row.created_at).toLocaleString("en-GB")}</p>{row.case?<p>Provider case {row.case.case_id} · {row.case.state}{row.case.amount_minor!==null&&row.case.currency?" · "+row.case.currency+" "+(row.case.amount_minor/100).toFixed(2):""}</p>:null}</div>)}
  </section>
 }
 type Status={binding_available:boolean;gateway_state:"live_bound"|"not_bound";connections:{id:string}[]};
