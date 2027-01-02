@@ -10,7 +10,7 @@ import {cn} from "@/lib/utils";
 import {useLocale} from "@/lib/i18n/LocaleProvider";
 import {messages,translateNavigationLabel} from "@/lib/i18n/dictionary";
 
-const baseLink = "flex min-h-10 min-w-0 items-center rounded-lg px-3 py-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80";
+const baseLink = "flex min-h-10 min-w-0 items-center rounded-lg px-3 py-2 text-xs font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80";
 const secondary = "text-slate-300 hover:bg-white/10 hover:text-white";
 const current = "bg-white/10 text-white";
 
@@ -29,7 +29,7 @@ function NavRoot({href,label,active,onNavigate,expanded,onExpand,controls,icon:I
   const {locale}=useLocale(),m=messages(locale);
   return <div className={cn("flex min-w-0 items-center rounded-xl",active?"bg-console-primary":"hover:bg-white/10")}>
     <Link href={href} onClick={onNavigate} aria-current={active?"page":undefined}
-      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pl-3 pr-1 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pl-3 pr-1 text-sm font-normal text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
       <Icon className="h-5 w-5 shrink-0" aria-hidden="true"/><span className="truncate">{label}</span>
     </Link>
     <button type="button" aria-label={(expanded?m.collapse:m.expand)+" "+label} aria-controls={controls}
