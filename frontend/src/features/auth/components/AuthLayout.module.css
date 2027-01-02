@@ -55,13 +55,11 @@
 .screen { min-width: 0; animation: authArrive .2s ease-out both; }
 .heading {
   font-size: 28px;
-  line-height: 1.17;
-  font-weight: 500;
-  letter-spacing: -.9px;
+  @apply font-normal leading-tight tracking-tight;
   color: #131c29;
   margin: 0 0 23px;
 }
-.description { font-size: 12.5px; line-height: 1.6; color: #66758b; margin: -12px 0 22px; }
+.description { font-size: 12.5px; @apply leading-relaxed; color: #66758b; margin: -12px 0 22px; }
 .badge {
   width: 46px;
   height: 46px;
@@ -91,7 +89,7 @@
   display: block; width: 100%; height: 100%; min-width: 0;
   padding: 0 14px 0 39px; border: 0; border-radius: 8px;
   outline: none; background: transparent;
-  color: var(--auth-ink); font-size: 13px; font-weight: 450;
+  color: var(--auth-ink); font-size: 13px; @apply font-normal;
 }
 .fieldControl::placeholder { color: #9aa6b8; opacity: 1; }
 .fieldControl:disabled { color: #8390a0; }
@@ -161,7 +159,7 @@
   .top { @apply mb-5 min-h-11 gap-3; }
   .home { @apply min-h-11 shrink-0; }
   .home svg { @apply size-4; }
-  .heading { @apply mb-4 text-[22px] leading-tight; letter-spacing: -.55px; }
+  .heading { @apply mb-4 text-[22px] leading-tight tracking-tight; }
   .description { @apply mb-5 mt-[-6px] text-xs leading-relaxed; }
   .form { @apply gap-3.5; }
   .fieldShell { @apply h-11; }
