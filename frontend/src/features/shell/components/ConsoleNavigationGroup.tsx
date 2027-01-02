@@ -41,7 +41,7 @@ export function ConsoleNavigationGroup({group,role,pathname,onNavigate,expanded,
     return <li key={item.href}>
      <Link href={item.href} onClick={onNavigate} aria-current={active?"page":undefined}
       className={cn(
-       "flex min-h-10 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
+       "flex min-h-10 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
        active?"bg-console-primary text-white":"text-slate-300 hover:bg-white/10 hover:text-white"
       )}>
       <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0"/>
