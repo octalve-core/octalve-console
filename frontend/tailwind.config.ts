@@ -14,7 +14,8 @@ const config: Config = {
       // Semantic, opt-in typography: preserve legacy route font sizes until
       // individually qualified, but give new primitives one documented scale.
       fontFamily: {
-        "console": ["ui-sans-serif", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        console: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       fontSize: {
         "console-caption": ["0.75rem", { lineHeight: "1.125rem" }],
@@ -23,7 +24,7 @@ const config: Config = {
         "console-page": ["1.5rem", { lineHeight: "2rem", letterSpacing: "-0.025em" }],
       },
       // Legacy utility aliases render at medium weight while source migration proceeds.
-      fontWeight: { medium:"500", semibold:"500", bold:"500", extrabold:"500", black:"500" },
+      fontWeight: { medium:"450", semibold:"450", bold:"450", extrabold:"450", black:"450" },
       // Opt-in premium layout tokens. Existing utility scales and route sizing
       // stay untouched until authenticated visual parity qualifies migration.
       spacing: {
