@@ -177,8 +177,36 @@ def qualify_branded_loader(browser):
             expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
             expect(page.locator("button [data-cloud-loader]")).to_have_count(0)
 
+def qualify_typography(browser, engine):
+    with browser.new_context(viewport={"width":1440,"height":900}) as context:
+        page=context.new_page()
+        page.goto(BASE+"/login",wait_until="domcontentloaded")
+        def verify():
+            result=page.evaluate("""async () => {
+              await document.fonts.ready;
+              const style=getComputedStyle(document.body);
+              const family=style.fontFamily.split(",")[0].trim();
+              const faces=await document.fonts.load("450 14px "+family,"Welcome Octalve");
+              return {family, weight:style.fontWeight, synthesis:style.fontSynthesisWeight,
+                      loaded:faces.filter(f=>f.status==="loaded").length};
+            }""")
+            assert "inter" in result["family"].lower() and result["loaded"]>0, f"{engine}: {result}"
+            assert result["weight"]=="400" and result["synthesis"]=="none", f"{engine}: {result}"
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 3")
+        verify()
+        capture(page,"font-"+engine+"-login",1440)
+        login(page,"client","/client/services")
+        verify()
+        capture(page,"font-"+engine+"-client",1440)
+
 with sync_playwright() as pw:
+    firefox=pw.firefox.launch()
+    try:
+        qualify_typography(firefox,"firefox")
+    finally:
+        firefox.close()
     browser=pw.chromium.launch()
+    qualify_typography(browser,"chromium")
     qualify_auth_layout(browser)
     qualify_branded_loader(browser)
     for width,height in ((1440,900),(390,844)):
