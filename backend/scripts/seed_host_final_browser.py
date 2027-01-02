@@ -19,6 +19,8 @@ owner=User.objects.create_user(email="owner@fixture.example.test",username="fixt
     full_name="Synthetic Customer",email_verified_at=timezone.now())
 other=User.objects.create_user(email="other@fixture.example.test",username="fixture-other",password=password,
     full_name="Other Synthetic Customer",email_verified_at=timezone.now())
+staff=User.objects.create_user(email="staff@fixture.example.test",username="fixture-staff",password=password,
+    full_name="Synthetic Staff",email_verified_at=timezone.now(),role=User.Role.STAFF,is_staff=True)
 for user,domain in ((owner,"fixture-own.example.test"),(other,"fixture-other.example.test")):
     Service.objects.create(client=user,product_id=1,plan_id=1,service_type="hosting",status="pending",
         label="Synthetic hosting",domain_name=domain,billing_cycle="1mo",amount=1000,currency="NGN",
