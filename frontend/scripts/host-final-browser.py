@@ -24,7 +24,7 @@ def browser_get(page,path):
 
 def login(page,role,target):
     page.goto(BASE+"/login?next="+target,wait_until="domcontentloaded")
-    page.locator('input[name="email"]').fill(("admin" if role=="admin" else "owner")+"@fixture.example.test")
+    page.locator('input[name="email"]').fill(({"admin":"admin","staff":"staff","client":"owner"}[role])+"@fixture.example.test")
     page.locator('input[name="password"]').fill(PASSWORD)
     with page.expect_response(lambda r: r.request.method=="POST" and r.url.rstrip("/")==BASE+"/api/cloud/auth/jwt/create" and not 300<=r.status<400,timeout=45000) as login_response:
         page.get_by_role("button",name="Sign in",exact=True).click()
@@ -177,27 +177,50 @@ def qualify_branded_loader(browser):
             expect(page.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
             expect(page.locator("button [data-cloud-loader]")).to_have_count(0)
 
+def verify_public_typography(page, engine):
+    result=page.evaluate("""async () => {
+      await document.fonts.ready;
+      const style=getComputedStyle(document.body);
+      const family=style.fontFamily.split(",")[0].trim();
+      const faces=await Promise.all([400,500].map(weight=>document.fonts.load(weight+" 16px "+family,"Welcome Octalve")));
+      return {family, weight:style.fontWeight, synthesis:style.fontSynthesisWeight,
+              size:style.fontSize, leading:style.lineHeight, tracking:style.letterSpacing,
+              loaded:faces.every(group=>group.some(f=>f.status==="loaded"))};
+    }""")
+    assert "inter" in result["family"].lower() and result["loaded"], f"{engine}: {result}"
+    assert result["weight"]=="400" and result["synthesis"]=="none", f"{engine}: {result}"
+    assert result["size"]=="16px" and result["leading"]=="24px" and result["tracking"]=="normal", f"{engine}: {result}"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 3")
+
 def qualify_typography(browser, engine):
     with browser.new_context(viewport={"width":1440,"height":900}) as context:
         page=context.new_page()
         page.goto(BASE+"/login",wait_until="domcontentloaded")
-        def verify():
-            result=page.evaluate("""async () => {
-              await document.fonts.ready;
-              const style=getComputedStyle(document.body);
-              const family=style.fontFamily.split(",")[0].trim();
-              const faces=await document.fonts.load("450 14px "+family,"Welcome Octalve");
-              return {family, weight:style.fontWeight, synthesis:style.fontSynthesisWeight,
-                      loaded:faces.filter(f=>f.status==="loaded").length};
-            }""")
-            assert "inter" in result["family"].lower() and result["loaded"]>0, f"{engine}: {result}"
-            assert result["weight"]=="400" and result["synthesis"]=="none", f"{engine}: {result}"
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 3")
-        verify()
+        verify_public_typography(page,engine)
+        expect(page.get_by_role("heading",name="Welcome back",exact=True)).to_have_css("font-weight","400")
+        expect(page.locator('input[name="email"]')).to_have_css("font-weight","400")
+        expect(page.get_by_role("button",name="Sign in",exact=True)).to_have_css("font-weight","500")
         capture(page,"font-"+engine+"-login",1440)
-        login(page,"client","/client/services")
-        verify()
+        page.set_viewport_size({"width":390,"height":844})
+        verify_public_typography(page,engine)
+        capture(page,"font-"+engine+"-login",390)
+        page.set_viewport_size({"width":1440,"height":900})
+        login(page,"client","/client")
+        expect(page.get_by_role("heading",name="Account overview",exact=True)).to_be_visible(timeout=30000)
+        expect(page.locator("h1").first).to_have_css("font-weight","400")
+        expect(page.locator("#account-overview-heading")).to_have_css("font-weight","400")
+        verify_public_typography(page,engine)
         capture(page,"font-"+engine+"-client",1440)
+        page.set_viewport_size({"width":390,"height":844})
+        verify_public_typography(page,engine)
+        capture(page,"font-"+engine+"-client",390)
+    for role in ("admin","staff"):
+        with browser.new_context(viewport={"width":1440,"height":900}) as context:
+            page=context.new_page()
+            login(page,role,"/"+role)
+            expect(page.locator("#console-main")).to_be_visible(timeout=30000)
+            verify_public_typography(page,engine)
+            capture(page,"font-"+engine+"-"+role,1440)
 
 with sync_playwright() as pw:
     firefox=pw.firefox.launch()
