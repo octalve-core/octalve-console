@@ -14,7 +14,31 @@ function requires(file,tokens){
  const content=fs.readFileSync(path.join(root,file),"utf8");
  for(const token of tokens)if(!content.includes(token))throw Error(file+": missing "+token);
 }
-const activeConfig=fs.readFileSync(path.resolve(__dirname,"../tailwind.config.ts"),"utf8");
+const configPath=path.resolve(__dirname,"../tailwind.config.ts");
+const activeConfig=fs.readFileSync(configPath,"utf8");
+// Public site reference: octalve-core/octalve-cloud@5be66c1, src/app/layout.tsx,
+// src/app/globals.css and tailwind.config.ts. No bespoke weight or smoothing.
+const assert=require("node:assert/strict");
+const defaultTheme=require("tailwindcss/defaultTheme");
+const theme=require("tailwindcss/resolveConfig")(require("tailwindcss/loadConfig")(configPath)).theme;
+const publicSans=["var(--font-inter)",...defaultTheme.fontFamily.sans];
+assert.deepEqual(theme.fontFamily.sans,publicSans);
+assert.deepEqual(theme.fontFamily.console,publicSans);
+for(const key of ["fontWeight","letterSpacing","lineHeight"])
+ assert.deepEqual(theme[key],defaultTheme[key],"Public typography scale drift: "+key);
+for(const [key,value] of Object.entries(defaultTheme.fontSize))
+ assert.deepEqual(theme.fontSize[key],value,"Public font size drift: "+key);
+assert.deepEqual(theme.fontSize["console-caption"],defaultTheme.fontSize.xs);
+assert.deepEqual(theme.fontSize["console-body"],defaultTheme.fontSize.sm);
+const rootLayout=fs.readFileSync(path.resolve(__dirname,"../src/app/layout.tsx"),"utf8");
+const globalCss=fs.readFileSync(path.resolve(__dirname,"../src/app/globals.css"),"utf8");
+const authCss=fs.readFileSync(path.resolve(__dirname,"../src/features/auth/components/AuthLayout.module.css"),"utf8");
+assert.match(rootLayout,/className="font-sans font-normal"/);
+assert.match(rootLayout,/weight:\s*"variable"/);
+assert.match(rootLayout,/variable:\s*"--font-inter"/);
+assert.match(globalCss,/font-synthesis-weight:\s*none/);
+assert.doesNotMatch(globalCss,/font-(?:family|weight|size|smoothing)\s*:|letter-spacing\s*:|line-height\s*:/);
+assert.doesNotMatch(authCss,/font-weight:\s*450\b/);
 if(fs.existsSync(path.resolve(__dirname,"../tailwind.config.js")))throw Error("Batch 8: duplicate Tailwind config must not return");
 for(const token of ["#0064E0","#0052B8","#071425","#64748B","#000A16","#F8FAFC","#E5EBF3"]){
  if(!activeConfig.includes(token))throw Error("Canonical TypeScript Tailwind brand token missing: "+token);

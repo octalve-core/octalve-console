@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import defaultTheme from "tailwindcss/defaultTheme";
 
 const config: Config = {
   content: [
@@ -11,20 +12,19 @@ const config: Config = {
   ],
   theme: {
     extend: {
-      // Semantic, opt-in typography: preserve legacy route font sizes until
-      // individually qualified, but give new primitives one documented scale.
+      // Typography authority: octalve-cloud public main (5be66c1).
+      // Use the same Inter stack and unmodified standard Tailwind scales.
       fontFamily: {
-        sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
-        console: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["var(--font-inter)", ...defaultTheme.fontFamily.sans],
+        console: ["var(--font-inter)", ...defaultTheme.fontFamily.sans],
       },
+      // Compatibility aliases use standard public-site size/leading/tracking tokens.
       fontSize: {
-        "console-caption": ["0.75rem", { lineHeight: "1.125rem" }],
-        "console-body": ["0.875rem", { lineHeight: "1.5rem" }],
-        "console-section": ["1.125rem", { lineHeight: "1.5rem", letterSpacing: "-0.025em" }],
-        "console-page": ["1.5rem", { lineHeight: "2rem", letterSpacing: "-0.025em" }],
+        "console-caption": defaultTheme.fontSize.xs,
+        "console-body": defaultTheme.fontSize.sm,
+        "console-section": ["1.125rem", { lineHeight: "1.75rem", letterSpacing: defaultTheme.letterSpacing.tight }],
+        "console-page": ["1.5rem", { lineHeight: "2rem", letterSpacing: defaultTheme.letterSpacing.tight }],
       },
-      // Legacy utility aliases render at medium weight while source migration proceeds.
-      fontWeight: { medium:"450", semibold:"450", bold:"450", extrabold:"450", black:"450" },
       // Opt-in premium layout tokens. Existing utility scales and route sizing
       // stay untouched until authenticated visual parity qualifies migration.
       spacing: {

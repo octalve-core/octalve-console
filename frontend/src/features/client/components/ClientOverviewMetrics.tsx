@@ -24,7 +24,7 @@ export function ClientOverviewMetrics({summary,balanceVisible}:{summary:ClientSu
  ];
  return <section aria-labelledby="account-overview-heading">
   <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
-   <h2 id="account-overview-heading" className="text-console-section font-medium">Account overview</h2>
+   <h2 id="account-overview-heading" className="text-console-section font-normal">Account overview</h2>
    <p className="text-xs text-console-muted xl:hidden">Scroll to explore</p>
   </div>
   <WorkspaceGrid variant="clientMetrics" ariaLabel={translateNavigationLabel("Your account summary",locale)} busy={waiting}>

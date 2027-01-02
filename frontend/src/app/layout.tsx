@@ -6,7 +6,12 @@ import { AuthProvider } from "@/context/AuthContext";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 
 // Same variable typeface as the public Octalve Cloud site.
-const inter = Inter({ subsets: ["latin"], weight: "variable", display: "swap", variable: "--font-inter" });
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+  weight: "variable"
+});
 
 export const metadata: Metadata = {
   title: "Octalve Console",
@@ -17,7 +22,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body>
+      <body className="font-sans font-normal">
         <AuthProvider><LocaleProvider>{children}</LocaleProvider></AuthProvider>
       </body>
     </html>
