@@ -11,7 +11,7 @@ export function WorkspaceMetricTile({label,value,description,icon,tone,action,ti
 }){
  const linked=!!href&&!action;
  const labelAndValue=<div className="min-w-0">
-  <h2 className="text-sm font-medium">{label}</h2>
+  <h2 className="text-sm font-normal">{label}</h2>
   <p className="mt-1 break-words text-xl font-medium tabular-nums tracking-tight" aria-label={label+" value"}>{value}</p>
  </div>;
  const iconTile=<ConsoleIconTile icon={icon} tone={tone} size="md"/>;
