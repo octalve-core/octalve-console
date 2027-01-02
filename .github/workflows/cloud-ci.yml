@@ -221,7 +221,7 @@ jobs:
           set -euo pipefail
           python -m pip install -r backend/requirements.txt
           python -m pip install playwright==1.58.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium firefox
           (cd backend && python manage.py migrate --noinput && python manage.py shell < scripts/seed_host_final_browser.py)
           (cd backend && python manage.py runserver 127.0.0.1:8000 --noreload) > "$RUNNER_TEMP/host-final-django.log" 2>&1 &
           API_PID=$!
